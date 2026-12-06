@@ -1,88 +1,97 @@
 # raindrops
 
-Dotfiles + a curl-able installer. One line installs only the configs you pick.
+Personal dotfiles and a small installer for Linux, macOS, Android (Termux), and Windows (PowerShell).
+Nothing gets downloaded or written unless you pick it.
 
+![raindrops preview](assets/preview.gif)
+
+## Install
+
+Linux / macOS / Termux:
 ```sh
 curl -fsSL https://raw.githubusercontent.com/amenyxia/raindrops/master/install.sh | sh
 ```
 
-The installer is a POSIX-sh bootstrap that finds Python 3, clones the repo
-to a temp folder, installs [Textual](https://github.com/Textualize/textual)
-into the temp clone (no system-package changes), and runs a keyboard-driven
-Textual TUI. There you multi-select which configs to install, then configure
-each config's options — entirely with arrow keys and Enter:
-
-- **↑ / ↓** move the cursor
-- **Enter** select / toggle the highlighted item
-- **→** descend into the highlighted config's options
-- **←** ascend back to the config list
-- **Esc** cancel
-
-The TUI dresses the brand: an animated field of **raindrops** (cyan→blue
-gradient, falling behind the config panel, raining over the blank space around
-it) and a **responsive** layout — on narrow/mobile terminals the panel shrinks
-and description lines truncate so nothing overflows horizontally. The rain
-spans the **full terminal width** (it keeps its width even when a vertical
-scrollbar appears), so it rains across the whole screen — including the column
-the scrollbar occupies. The rain is **pinned to the terminal's top edge**
-(its start location), so it persistently covers the full terminal height even
-as the panel content scrolls beneath it.
-
-Vertically, scrolling is **driven by the arrow keys**: moving the cursor up /
-down auto-scrolls the view, keeping the highlighted row in the **middle** of
-the visible window (like vim / less), rather than pinning it to the bottom
-edge. The screen also has `overflow-y: auto`, so a short terminal that is too
-tall for the content gets a vertical scrollbar, but the primary, comfortable
-way to scroll is the ↑ / ↓ cursor movement — the rain background stays pinned
-while the config panel content scrolls.
-
-## Tools
-
-- **fish** — `config.fish` + optional functions (`fish_greeting`, `mkcd`,
-  `extract`, `gs`) + a toggle for the starship line
-- **starship** — `starship.toml` with a profile picker (default / minimal /
-  mobile); on Windows it wires starship into the PowerShell profile
-- **fastfetch** — JSON5/JSONC configs, logo routes (auto / random set /
-  fixed per-OS), starship-matched colors, compact / full modules
-
-## How it works
-
-```
-install.sh  → find python3 + git
-            → git clone --depth 1 <repo> $TMPREPO
-            → pip install --target $TMPREPO/.deps textual
-            → PYTHONPATH=$TMPREPO/.deps python3 $TMPREPO/install.py
+Windows (PowerShell):
+```powershell
+irm https://raw.githubusercontent.com/amenyxia/raindrops/master/install.ps1 | iex
 ```
 
-Each tool lives in `.config/<tool>/` with its dotfiles plus an `install.py`
-exposing a generic `OPTIONS` model (groups of choices, single- or multi-select),
-`collect_options` (the no-dependency fallback), and `install(ctx, options)`.
-The runtime discovers installers automatically — drop a new
-`.config/<tool>/install.py` and it appears in the picker with no changes to
-the runtime.
+From a local checkout:
+```sh
+./install.sh                                      # interactive TUI
+./install.sh --dry-run                            # preview without writing files
+./install.sh --list                               # list tools, themes, and fonts
+./install.sh all --theme amethyst --font firacode # install all supported configs with defaults
+./install.sh terminal starship fastfetch          # install specific configs
+./install.sh all --install-packages               # also install missing packages via OS package manager
+./install.sh --no-tui                             # plain-text prompts instead of Textual
+```
+
+Non-interactive remote install:
+```sh
+curl -fsSL https://raw.githubusercontent.com/amenyxia/raindrops/master/install.sh | sh -s -- all
+```
+
+## TUI keys
+
+`install.sh` / `install.ps1` installs [Textual](https://github.com/Textualize/textual) into a temporary venv (cleaned up on exit) and falls back to plain-text prompts if Textual can't be installed.
+
+- `↑` / `↓` (or `j` / `k`): move cursor
+- `←` / `→` on **Theme** (or `t`): cycle color theme with a live preview card
+- `←` / `→` on **Font** (or `f`): cycle monospace Nerd Font
+- `Space` / `Enter`: toggle item or run install
+- `→` (or `l` / `o`): open options for the highlighted tool
+- `←` / `Esc`: go back
+- `a`: toggle all tools
+- `r`: reset current tool's options to defaults
+- `p` (on summary screen): install missing packages for the tools you selected
+- `q` / `Esc`: quit
+
+## Themes and fonts
+
+- **Themes (`--theme <id>`):** `raindrops` (default), `amethyst`, `catppuccin-mocha`, `emerald`, `ocean`, `indigo`, `nord`. Applied across Terminal, Fish, Starship, Fastfetch, btop, and PowerShell.
+- **Fonts (`--font <id>`):** `jetbrains` (default), `firacode`, `meslo`, `cascadia`, `fantasque`, `hack`, `iosevka`. Installed fonts are detected via `fc-list`; missing fonts can optionally be downloaded into your user font directory.
+
+## Included configs
+
+| Tool | Platforms | What it sets up |
+| --- | --- | --- |
+| `btop` | Linux, macOS, Termux | `btop.conf` + theme file matched to the selected palette |
+| `fastfetch` | All | Fastfetch 2.70+ config, 4 box styles (`boxed`, `outer-box`, `keys-only`, `plain`), theme colors, and logo modes (`os-png` downloads your distro PNG, `auto`, `raindrops-ascii`, or `custom`) |
+| `fish` | Linux, macOS, Termux | `config.fish`, syntax colors (`conf.d/raindrops-theme.fish`), optional abbreviations, Starship init, and functions (`fish_greeting`, `llmcpy`, `img`, `extract`, `mkcd`, `cls`, `venv`, `unvenv`, `gs`, `up`) |
+| `powershell` | Windows | `raindrops.ps1` sourced from your PowerShell profile: PSReadLine colors, `mkcd`/`up`/`gs`/`llmcpy`/`venv`/`unvenv`, Fastfetch greeting, Starship init |
+| `starship` | All | Powerline prompt with `default`, `minimal`, and `mobile` profiles + shell wiring |
+| `terminal` | All | Kitty, Ghostty, Alacritty (Linux/macOS/Windows), WezTerm (Linux/macOS/Windows), Foot (Wayland), or Termux (Android) with theme, Nerd Font, size, opacity, and decorations |
+
+## Adding a tool
+
+Add `.config/<tool>/install.py` exposing `NAME`, `DESCRIPTION`, optional `PLATFORMS` and `OPTIONS` (or `get_options(ctx, current_opts)`), and `install(ctx, options=None)`. It will be picked up automatically.
 
 ## Layout
 
 ```
-install.sh            bootstrap (sh)
-install.py            Textual runtime + tool discovery + fallback prompters
-tuitui.py             no-dependency prompt helpers (fallback)
+install.sh              POSIX sh bootstrap (Linux / macOS / Termux)
+install.ps1             PowerShell bootstrap (Windows)
+install.py              CLI entrypoint
+lib/
+  context.py            OS/distro detection, filesystem/backup helpers, tool discovery
+  tui.py                Textual TUI and rain background
+  prompts.py            plain-text fallback prompters
+  themes.py             color themes and per-tool renderers
+  fonts.py              Nerd Font list, fc-list check, user-folder downloader
+  packages.py           base-distro package manager commands
 .config/
-  fish/               config.fish + functions/*.fish + install.py
-  starship/           starship.toml + install.py
-  fastfetch/          config.jsonc, config.nokitty.jsonc, logos/*.png + install.py
+  btop/                 install.py
+  fastfetch/            config.jsonc, config.nokitty.jsonc, ascii/*.txt, install.py
+  fish/                 config.fish, functions/*.fish, install.py
+  powershell/           install.py
+  starship/             starship.toml, install.py
+  terminal/             kitty/kitty.conf, install.py
 ```
 
 ## Notes
 
-- Writable areas: the temp clone and `~/.config` (plus `~/logo.png` for
-  fastfetch). No system packages are modified.
-- Windows: fish isn't used; PowerShell is the forced shell. starship and
-  fastfetch still apply.
-- A non-interactive run (e.g. `</dev/null`) falls back to the no-dependency
-  prompters instead of the Textual TUI.
-- `python3 install.py all` (or `sh install.sh all`) auto-installs every config
-  with default options — no TUI, no prompts.
-- `sh install.sh <tool>` (e.g. `sh install.sh starship`) installs just that
-  config with defaults. The bootstrap forwards all shell arguments to the
-  Python runtime.
+- Existing files are backed up under `~/.config/.raindrops-backups/<timestamp>/` before being overwritten.
+- System packages are not touched unless you press `p` on the summary screen or pass `--install-packages`.
+- Licensed under the [MIT License](LICENSE).
