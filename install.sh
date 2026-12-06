@@ -1,21 +1,18 @@
 #!/bin/sh
-# raindrops — bootstrap
+# raindrops bootstrap for Linux, macOS, and Termux
 #
-# 1. Locate + verify a Python interpreter (several candidate commands/paths).
-# 2. Verify git is available.
-# 3. git clone the repo to a temp folder.
-# 4. Run install.py from the clone.
-#
-# Remote (any machine):
-#   curl -sSL https://raw.githubusercontent.com/amenyxia/raindrops/master/install.sh | sh
-# Local (repo checkout):
+# Remote:
+#   curl -fsSL https://raw.githubusercontent.com/amenyxia/raindrops/master/install.sh | sh
+# Remote with args:
+#   curl -fsSL https://raw.githubusercontent.com/amenyxia/raindrops/master/install.sh | sh -s -- all
+# Local:
 #   ./install.sh
 
 set -u
 
 REPO_URL="${REPO_URL:-https://github.com/amenyxia/raindrops}"
+RAINDROPS_REMOTE="${RAINDROPS_REMOTE:-0}"
 
-# 1. Locate a Python interpreter across several candidate commands/paths.
 find_python() {
   for c in python3 python; do
     if command -v "$c" >/dev/null 2>&1; then
@@ -23,8 +20,8 @@ find_python() {
       return 0
     fi
   done
-  for p in /usr/bin/python3 /usr/local/bin/python3 /opt/homebrew/bin/python3; do
-    if [ -x "$p" ]; then
+  for p in "${PREFIX:-}/bin/python3" /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+    if [ -n "$p" ] && [ -x "$p" ]; then
       echo "$p"
       return 0
     fi
@@ -33,60 +30,120 @@ find_python() {
 }
 
 PY="$(find_python)" || {
-  echo "raindrops: no usable Python interpreter found."
-  echo "  tried commands: python3, python"
-  echo "  tried paths:   /usr/bin/python3 /usr/local/bin/python3 /opt/homebrew/bin/python3"
-  echo "Install python3 (your distro's package manager), then re-run."
+  echo "raindrops: no Python 3 interpreter found. Install python3 and re-run." >&2
   exit 1
 }
 
-# 2. Verify version + required standard-library modules.
 if ! "$PY" - <<'PYCHECK'
 import importlib, sys
-needed = ["json", "os", "re", "shutil", "tempfile", "importlib"]
-if sys.version_info < (3, 6):
-    print(f"raindrops: needs Python 3.6+ (found {sys.version.split()[0]}).")
+if sys.version_info < (3, 8):
+    print(f"raindrops: needs Python 3.8+ (found {sys.version.split()[0]}).", file=sys.stderr)
     raise SystemExit(1)
-missing = []
-for m in needed:
+for m in ("argparse", "importlib", "json", "os", "re", "shutil", "tempfile"):
     try:
         importlib.import_module(m)
     except ImportError:
-        missing.append(m)
-if missing:
-    print("raindrops: interpreter missing modules: " + ", ".join(missing))
-    raise SystemExit(1)
-print(f"raindrops: using {sys.executable} (Python {sys.version.split()[0]})")
+        print(f"raindrops: missing stdlib module: {m}", file=sys.stderr)
+        raise SystemExit(1)
 PYCHECK
 then
   exit 1
 fi
 
-# 3. Verify git.
-if ! command -v git >/dev/null 2>&1; then
-  echo "raindrops: git not found — needed to clone the repo."
-  echo "Install git (e.g. your distro's package manager), then re-run."
-  exit 1
+TMPDIR_ROOT=""
+cleanup() {
+  if [ -n "$TMPDIR_ROOT" ] && [ -d "$TMPDIR_ROOT" ]; then
+    rm -rf "$TMPDIR_ROOT"
+  fi
+}
+trap cleanup EXIT INT TERM
+
+SCRIPT_DIR=""
+if [ "$RAINDROPS_REMOTE" != "1" ] && [ -f "$0" ]; then
+  SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 fi
 
-# 4. Clone the repo to a temp folder, run install.py from the clone, then clean up.
-TMPREPO="$(mktemp -d)"
-trap 'rm -rf "$TMPREPO"' EXIT
-
-if ! git clone --depth 1 "$REPO_URL" "$TMPREPO" 2>/dev/null; then
-  echo "raindrops: could not clone $REPO_URL"
-  exit 1
+if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/install.py" ] && [ -d "$SCRIPT_DIR/.config" ]; then
+  REPO_DIR="$SCRIPT_DIR"
+else
+  if ! command -v git >/dev/null 2>&1; then
+    echo "raindrops: git not found (needed to clone $REPO_URL)." >&2
+    exit 1
+  fi
+  TMPDIR_ROOT="$(mktemp -d)"
+  REPO_DIR="$TMPDIR_ROOT/repo"
+  echo "raindrops: cloning $REPO_URL..."
+  if ! git clone --depth 1 "$REPO_URL" "$REPO_DIR" >/dev/null 2>&1; then
+    echo "raindrops: could not clone $REPO_URL" >&2
+    exit 1
+  fi
 fi
 
-# 5. Install Textual into the temp clone (.deps) — no system modification.
-DEPS="$TMPREPO/.deps"
-if ! "$PY" -m pip install --target "$DEPS" textual 2>/dev/null; then
-  echo "raindrops: could not install Textual into the temp clone."
-  exit 1
+# Skip Textual setup for non-interactive CLI flags or positional tool targets.
+WANT_TUI=1
+SKIP_NEXT=0
+for arg in "$@"; do
+  if [ "$SKIP_NEXT" -eq 1 ]; then
+    SKIP_NEXT=0
+    continue
+  fi
+  case "$arg" in
+    --no-tui|-h|--help|-l|--list)
+      WANT_TUI=0
+      ;;
+    -t|--theme|-f|--font)
+      SKIP_NEXT=1
+      ;;
+    --theme=*|--font=*|-n|--dry-run|--install-packages|-*)
+      ;;
+    *)
+      WANT_TUI=0
+      ;;
+  esac
+done
+
+# Re-attach /dev/tty when piped through curl | sh so interactive input works.
+USE_DEV_TTY=0
+if [ -t 0 ] && [ -t 1 ]; then
+  :
+elif [ -t 1 ] && [ -r /dev/tty ] && sh -c 'true </dev/tty' 2>/dev/null; then
+  USE_DEV_TTY=1
+else
+  WANT_TUI=0
 fi
 
-# 6. Run the runtime from the clone (Textual resolves from .deps via
-#    PYTHONPATH). All arguments passed to this script are forwarded to
-#    install.py, e.g. `sh install.sh all` -> `install.py all`.
-PYTHONPATH="$DEPS" "$PY" "$TMPREPO/install.py" "$@"
+RUN_PY="$PY"
+EXTRA_PYTHONPATH=""
+
+if [ "$WANT_TUI" -eq 1 ]; then
+  if ! "$PY" -c "import textual" >/dev/null 2>&1; then
+    if [ -z "$TMPDIR_ROOT" ]; then
+      TMPDIR_ROOT="$(mktemp -d)"
+    fi
+    VENV_DIR="$TMPDIR_ROOT/venv"
+    DEPS_DIR="$TMPDIR_ROOT/deps"
+    echo "raindrops: setting up temporary TUI environment..."
+    if command -v uv >/dev/null 2>&1 && uv venv --quiet "$VENV_DIR" >/dev/null 2>&1 && uv pip install --quiet --python "$VENV_DIR/bin/python" textual >/dev/null 2>&1; then
+      RUN_PY="$VENV_DIR/bin/python"
+    elif "$PY" -m venv "$VENV_DIR" >/dev/null 2>&1 && "$VENV_DIR/bin/pip" install --quiet --disable-pip-version-check textual >/dev/null 2>&1; then
+      RUN_PY="$VENV_DIR/bin/python"
+    elif "$PY" -m pip install --quiet --disable-pip-version-check --break-system-packages --target "$DEPS_DIR" textual >/dev/null 2>&1; then
+      EXTRA_PYTHONPATH="$DEPS_DIR"
+    elif "$PY" -m pip install --quiet --disable-pip-version-check --target "$DEPS_DIR" textual >/dev/null 2>&1; then
+      EXTRA_PYTHONPATH="$DEPS_DIR"
+    else
+      echo "raindrops: Textual unavailable, falling back to plain-text prompts." >&2
+    fi
+  fi
+fi
+
+if [ -n "$EXTRA_PYTHONPATH" ]; then
+  export PYTHONPATH="${EXTRA_PYTHONPATH}${PYTHONPATH:+:$PYTHONPATH}"
+fi
+
+if [ "$USE_DEV_TTY" -eq 1 ]; then
+  "$RUN_PY" "$REPO_DIR/install.py" "$@" </dev/tty
+else
+  "$RUN_PY" "$REPO_DIR/install.py" "$@"
+fi
 exit $?
