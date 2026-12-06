@@ -6,7 +6,7 @@ import urllib.request
 from lib import themes
 
 NAME = "fastfetch"
-DESCRIPTION = "fastfetch v2.70+ configs (OS PNG / ASCII logos, theme colors, boxed or plain)"
+DESCRIPTION = "fastfetch configs (OS PNG / ASCII logos, theme colors, boxed or plain)"
 PLATFORMS = {"linux", "macos", "android", "windows"}
 
 SOFTWARE = {
@@ -278,13 +278,11 @@ def _configure(cfg, is_kitty, distro, logo, colors, modules, style, theme=None, 
             "source": f"~/.config/fastfetch/logos/{distro}.png",
             "width": 36,
             "padding": {"top": 0, "left": 0, "right": 3},
-            "cache": "regen",
         }
     else:
         cfg["logo"] = {
             "type": "auto",
             "padding": {"top": 0, "left": 0, "right": 2},
-            "cache": "regen",
         }
         if ascii_colors:
             cfg["logo"]["color"] = ascii_colors

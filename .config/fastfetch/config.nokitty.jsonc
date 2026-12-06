@@ -6,8 +6,7 @@
       "top": 0,
       "left": 0,
       "right": 2
-    },
-    "cache": "regen"
+    }
   },
   "display": {
     "separator": ": ",
@@ -24,10 +23,6 @@
     "size": {
       "binaryPrefix": "iec",
       "ndigits": 2
-    },
-    "percent": {
-      "type": ["num", "num-color"],
-      "ndigits": 0
     }
   },
   "modules": [

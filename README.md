@@ -58,7 +58,7 @@ curl -fsSL https://raw.githubusercontent.com/amenyxia/raindrops/master/install.s
 | Tool | Platforms | What it sets up |
 | --- | --- | --- |
 | `btop` | Linux, macOS, Termux | `btop.conf` + theme file matched to the selected palette |
-| `fastfetch` | All | Fastfetch 2.70+ config, 4 box styles (`boxed`, `outer-box`, `keys-only`, `plain`), theme colors, and logo modes (`os-png` downloads your distro PNG, `auto`, `raindrops-ascii`, or `custom`) |
+| `fastfetch` | All | Fastfetch config, 4 box styles (`boxed`, `outer-box`, `keys-only`, `plain`), theme colors, and logo modes (`os-png` downloads your distro PNG, `auto`, `raindrops-ascii`, or `custom`) |
 | `fish` | Linux, macOS, Termux | `config.fish`, syntax colors (`conf.d/raindrops-theme.fish`), optional abbreviations, Starship init, and functions (`fish_greeting`, `llmcpy`, `img`, `extract`, `mkcd`, `cls`, `venv`, `unvenv`, `gs`, `up`) |
 | `powershell` | Windows | `raindrops.ps1` sourced from your PowerShell profile: PSReadLine colors, `mkcd`/`up`/`gs`/`llmcpy`/`venv`/`unvenv`, Fastfetch greeting, Starship init |
 | `starship` | All | Powerline prompt with `default`, `minimal`, and `mobile` profiles + shell wiring |
