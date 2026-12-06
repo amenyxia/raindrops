@@ -1,88 +1,117 @@
-"""fish tool installer — lives next to the fish dotfiles.
-
-Exposes:
-  NAME / DESCRIPTION
-  collect_options(ctx)  -> no-dependency prompters (fallback)
-  install(ctx, options) -> deploys
-  SCREEN                -> Textual screen (polished TUI)
-"""
+"""fish installer."""
 import os
-import shutil
-import time
+import re
 
-import tuitui
+from lib import themes
 
 NAME = "fish"
-DESCRIPTION = "fish config.fish + functions (greeting/mkcd/extract/gs)"
+DESCRIPTION = "fish config.fish, functions, abbreviations, and syntax colors"
+PLATFORMS = {"linux", "macos", "android"}
 
-FUNCS = ["fish_greeting", "mkcd", "extract", "gs"]
+FUNCS = [
+    "fish_greeting",
+    "llmcpy",
+    "img",
+    "mkcd",
+    "extract",
+    "gs",
+    "cls",
+    "venv",
+    "unvenv",
+    "up",
+]
 
-# Generic option model consumed by the Textual TUI (and the no-dep fallback).
-# "functions" is multi-select; "starship_line" stores "1" (on) / "2" (off).
+FUNC_LABELS = {
+    "fish_greeting": "fish_greeting: clear + fastfetch",
+    "llmcpy": "llmcpy: copy all text files in a dir to clipboard",
+    "img": "img: save clipboard image to file (Kitty)",
+    "mkcd": "mkcd: mkdir -p and cd into it",
+    "extract": "extract: unpack tar/zip/7z/rar/zst archives",
+    "gs": "gs: git status shorthand",
+    "cls": "cls: clear shorthand",
+    "venv": "venv: activate .venv or venv",
+    "unvenv": "unvenv: deactivate active virtualenv",
+    "up": "up: cd up N parent directories",
+}
+
 OPTIONS = [
-    {"key": "functions", "label": "Functions to install",
-     "help": "Choose which fish helper functions to install (multi-select)",
-     "choices": FUNCS, "multi": True, "default": list(FUNCS)},
-    {"key": "starship_line", "label": "Starship line",
-     "help": "Whether the fish config sources a starship line (starship init fish | source)",
-     "choices": ["1", "2"], "labels": {"1": "on", "2": "off"}, "default": "1"},
+    {
+        "key": "functions",
+        "label": "Functions to install",
+        "help": "Installed as separate files in ~/.config/fish/functions/",
+        "choices": FUNCS,
+        "labels": FUNC_LABELS,
+        "multi": True,
+        "default": list(FUNCS),
+    },
+    {
+        "key": "abbreviations",
+        "label": "Shell abbreviations",
+        "help": "Common git and navigation abbreviations (ga, gc, gd, gl, gp, ll, ..)",
+        "choices": ["on", "off"],
+        "labels": {"on": "on (include abbreviations)", "off": "off"},
+        "default": "on",
+    },
+    {
+        "key": "starship_line",
+        "label": "Starship prompt init",
+        "help": "Source starship in interactive fish sessions",
+        "choices": ["on", "off"],
+        "labels": {"on": "on (starship init fish | source)", "off": "off"},
+        "default": "on",
+    },
+    {
+        "key": "syntax_theme",
+        "label": "Syntax highlight theme",
+        "help": "Write ~/.config/fish/conf.d/raindrops-theme.fish using the selected theme",
+        "choices": ["on", "off"],
+        "labels": {"on": "on (apply theme colors)", "off": "off (keep fish defaults)"},
+        "default": "on",
+    },
 ]
 
 
-def collect_options(ctx):
-    print()
-    print("fish · pick functions to install (space-separated numbers, or 'all')")
-    for i, f in enumerate(FUNCS, 1):
-        print(f"  {i}) {f}")
-    pick_str = tuitui.ask("functions: ", "all")
-    ss = tuitui.ask("Starship line (starship init fish | source):  1) on   2) off  : ", "1")
+def _strip_block(text, name):
+    return re.sub(rf"\n?[ \t]*# --- {name}_START ---.*?# --- {name}_END ---\n?", "\n", text, flags=re.DOTALL)
 
-    if pick_str == "all":
-        chosen = FUNCS
-    else:
-        chosen = []
-        for tok in pick_str.split():
-            if tok.isdigit() and 1 <= int(tok) <= len(FUNCS):
-                chosen.append(FUNCS[int(tok) - 1])
-    return {"functions": chosen, "starship_line": ss}
+
+def _remove_markers(text, name):
+    text = re.sub(rf"[ \t]*# --- {name}_START ---\n?", "", text)
+    return re.sub(rf"[ \t]*# --- {name}_END ---\n?", "", text)
 
 
 def install(ctx, options=None):
-    options = options or {"functions": list(FUNCS), "starship_line": "1"}
+    options = options or {}
     chosen = options.get("functions", list(FUNCS))
-    ss = options.get("starship_line", "1")
-    src_dir = os.path.join(ctx.repo, ".config", "fish")
-    dest_dir = os.path.join(ctx.home, ".config", "fish")
-    fn_dir = os.path.join(dest_dir, "functions")
-    os.makedirs(fn_dir, exist_ok=True)
+    abbrevs = options.get("abbreviations", "on")
+    starship = options.get("starship_line", "on")
+    syntax_theme = options.get("syntax_theme", "on")
 
-    cfg_dest = os.path.join(dest_dir, "config.fish")
-    _backup(cfg_dest)
-    txt = open(os.path.join(src_dir, "config.fish"), encoding="utf-8").read()
-    if ss == "2":
-        txt = "\n".join(
-            ("# " + l if l.startswith("starship init fish") else l)
-            for l in txt.splitlines()
-        )
-    with open(cfg_dest, "w", encoding="utf-8") as f:
-        f.write(txt + "\n")
+    src_dir = os.path.join(ctx.repo, ".config", "fish")
+    dest_dir = os.path.join(ctx.config_dir, "fish")
+    fn_dir = os.path.join(dest_dir, "functions")
+    confd_dir = os.path.join(dest_dir, "conf.d")
+
+    with open(os.path.join(src_dir, "config.fish"), encoding="utf-8") as f:
+        txt = f.read()
+
+    txt = _strip_block(txt, "ABBREVIATIONS") if abbrevs == "off" else _remove_markers(txt, "ABBREVIATIONS")
+    txt = _strip_block(txt, "STARSHIP") if starship in ("off", "2") else _remove_markers(txt, "STARSHIP")
+    txt = re.sub(r"\n{3,}", "\n\n", txt).rstrip() + "\n"
+
+    ctx.write_file(os.path.join(dest_dir, "config.fish"), txt, backup=True)
 
     for fn in chosen:
-        shutil.copyfile(os.path.join(src_dir, "functions", f"{fn}.fish"),
-                        os.path.join(fn_dir, f"{fn}.fish"))
-    print(f"  ✓ fish config.fish + {len(chosen)} function(s) (starship line: {ss})")
+        src_fn = os.path.join(src_dir, "functions", f"{fn}.fish")
+        if os.path.isfile(src_fn):
+            ctx.copy_file(src_fn, os.path.join(fn_dir, f"{fn}.fish"), backup=True)
 
+    if syntax_theme == "on":
+        active_theme = getattr(ctx, "theme", None) or themes.get_theme()
+        ctx.write_file(
+            os.path.join(confd_dir, "raindrops-theme.fish"),
+            themes.render_fish_theme(active_theme),
+            backup=True,
+        )
 
-def _backup(path):
-    if os.path.exists(path):
-        ts = time.strftime("%Y%m%d_%H%M%S")
-        bak = f"{path}.bak.{ts}"
-        shutil.copyfile(path, bak)
-        print(f"  ↺ backed up {os.path.basename(bak)}")
-        return bak
-    return None
-
-
-# The Textual TUI lives in the top-level install.py and reads this
-# module's OPTIONS model; nothing here needs to import Textual directly.
-SCREEN = None
+    ctx.log(f"fish ready ({len(chosen)} function(s), abbreviations: {abbrevs}, starship: {starship}).")

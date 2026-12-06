@@ -1,3 +1,3 @@
-function gs -d "git status shorthand"
-    git status
+function gs --wraps='git status' -d "git status shorthand"
+    git status $argv
 end

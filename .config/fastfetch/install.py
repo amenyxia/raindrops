@@ -1,200 +1,366 @@
-"""fastfetch tool installer — lives next to the fastfetch dotfiles.
-
-Exposes:
-  NAME / DESCRIPTION
-  collect_options(ctx)  -> no-dependency prompters (fallback)
-  install(ctx, options) -> deploys
-  SCREEN                -> Textual screen (polished TUI)
-"""
+"""fastfetch installer."""
 import json
 import os
-import shutil
-import time
+import urllib.request
 
-import tuitui
+from lib import themes
 
 NAME = "fastfetch"
-DESCRIPTION = "fastfetch configs (logo route, starship colors, compact modules)"
+DESCRIPTION = "fastfetch v2.70+ configs (OS PNG / ASCII logos, theme colors, boxed or plain)"
+PLATFORMS = {"linux", "macos", "android", "windows"}
 
-# Module presets: full = everything; medium = hardware + software;
-# compact-hardware / compact-software are the individual buckets.
-HARDWARE = {"cpu", "gpu", "memory", "swap", "disk", "battery", "poweradapter", "display"}
-SOFTWARE = {"os", "kernel", "host", "uptime", "packages", "shell", "de", "wm", "terminal", "terminalfont"}
-MEDIUM = HARDWARE | SOFTWARE
+SOFTWARE = {
+    "os", "host", "kernel", "uptime", "packages", "shell",
+    "de", "wm", "terminal", "terminalfont",
+}
+HARDWARE = {
+    "display", "cpu", "gpu", "memory", "swap", "disk",
+    "battery", "poweradapter",
+}
 PRESETS = {
-    "full": None,                # no filter — keep every module
-    "medium": MEDIUM,           # hardware + software
+    "full": None,
+    "medium": SOFTWARE | HARDWARE,
     "compact-hardware": HARDWARE,
     "compact-software": SOFTWARE,
 }
 
-# Generic option model consumed by the Textual TUI (and the no-dep fallback).
+LABELS = {
+    "title": "User", "os": "OS", "host": "Host", "kernel": "Kernel",
+    "uptime": "Uptime", "packages": "Packages", "shell": "Shell",
+    "de": "DE", "wm": "WM", "wmtheme": "WM Theme", "theme": "Theme",
+    "icons": "Icons", "font": "Font", "cursor": "Cursor",
+    "terminal": "Terminal", "terminalfont": "TermFont", "display": "Display",
+    "cpu": "CPU", "gpu": "GPU", "memory": "Memory", "swap": "Swap",
+    "disk": "Disk", "battery": "Battery", "poweradapter": "Power",
+    "localip": "Local IP", "locale": "Locale", "colors": "Colors",
+}
+
+DASHBOARD_PNG = "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@main/png/{name}.png"
+DISTRO_LOGO_URLS = {
+    "cachyos": DASHBOARD_PNG.format(name="cachyos-linux"),
+    "arch": DASHBOARD_PNG.format(name="arch-linux"),
+    "ubuntu": DASHBOARD_PNG.format(name="ubuntu-linux"),
+    "debian": DASHBOARD_PNG.format(name="debian-linux"),
+    "fedora": DASHBOARD_PNG.format(name="fedora"),
+    "nixos": DASHBOARD_PNG.format(name="nixos"),
+    "opensuse": DASHBOARD_PNG.format(name="opensuse"),
+    "opensuse-tumbleweed": DASHBOARD_PNG.format(name="opensuse"),
+    "opensuse-leap": DASHBOARD_PNG.format(name="opensuse"),
+    "manjaro": DASHBOARD_PNG.format(name="manjaro-linux"),
+    "kali": DASHBOARD_PNG.format(name="kali-linux"),
+    "gentoo": DASHBOARD_PNG.format(name="gentoo-linux"),
+    "alpine": DASHBOARD_PNG.format(name="alpine-linux"),
+    "linux": DASHBOARD_PNG.format(name="linux"),
+    "macos": DASHBOARD_PNG.format(name="apple-light"),
+    "android": DASHBOARD_PNG.format(name="android"),
+    "windows": DASHBOARD_PNG.format(name="windows-11"),
+}
+
 OPTIONS = [
-    {"key": "logo", "label": "Logo",
-     "help": "Which logo: auto (detect OS), a random set, or fixed per-OS",
-     "choices": ["auto", "random", "fixed"],
-     "labels": {"auto": "auto OS logo", "random": "random set", "fixed": "fixed per-OS"},
-     "default": "fixed"},
-    {"key": "colors", "label": "Colors",
-     "help": "Match fastfetch colors to your starship theme, or use the default palette",
-     "choices": ["starship", "default"],
-     "labels": {"starship": "starship palette"},
-     "default": "starship"},
-    {"key": "modules", "label": "Modules",
-     "help": "Which fastfetch module preset to write into the config",
-     "choices": ["full", "medium", "compact-hardware", "compact-software"],
-     "labels": {"full": "full — every module",
-                 "medium": "medium — hardware + software",
-                 "compact-hardware": "compact hardware only",
-                 "compact-software": "compact software only"},
-     "default": "medium"},
+    {
+        "key": "logo",
+        "label": "Logo source",
+        "help": "OS PNG downloads only your matching distro logo; ASCII and custom work in any terminal",
+        "choices": ["os-png", "auto", "raindrops-ascii", "custom"],
+        "labels": {
+            "os-png": "os-png (download matching distro PNG for Kitty, auto ASCII fallback)",
+            "auto": "auto (built-in OS ASCII logo)",
+            "raindrops-ascii": "raindrops-ascii (rotating theme-colored ASCII pack)",
+            "custom": "custom (rotate your own files in ~/.config/fastfetch/logos/custom/)",
+        },
+        "default": "os-png",
+        "default_by_os": {"windows": "auto", "android": "auto"},
+    },
+    {
+        "key": "colors",
+        "label": "Colors",
+        "help": "Use the selected color theme or fastfetch defaults",
+        "choices": ["theme", "default"],
+        "labels": {
+            "theme": "selected theme palette",
+            "default": "fastfetch default colors",
+        },
+        "default": "theme",
+    },
+    {
+        "key": "modules",
+        "label": "Modules",
+        "help": "Which system info modules to include",
+        "choices": ["medium", "full", "compact-hardware", "compact-software"],
+        "labels": {
+            "medium": "medium (core software + hardware)",
+            "full": "full (all modules)",
+            "compact-hardware": "compact hardware only",
+            "compact-software": "compact software only",
+        },
+        "default": "medium",
+    },
+    {
+        "key": "style",
+        "label": "Layout style",
+        "help": "Two-column box, single outer box, key-column box, or plain",
+        "choices": ["boxed", "outer-box", "keys-only", "plain"],
+        "labels": {
+            "boxed": "boxed (two-column frame around keys and values)",
+            "outer-box": "outer-box (single outer frame only)",
+            "keys-only": "keys-only (frame around the key column only)",
+            "plain": "plain (icon + label: value)",
+        },
+        "default": "boxed",
+    },
 ]
 
 
-def _strip_comments(t):
-    out, in_str, i, n = [], False, 0, len(t)
+def _strip_comments(text):
+    out, in_str, i, n = [], False, 0, len(text)
     while i < n:
-        c = t[i]
+        c = text[i]
         if in_str:
             out.append(c)
-            if c == '"' and (i == 0 or t[i - 1] != '\\'):
+            if c == '"' and (i == 0 or text[i - 1] != "\\"):
                 in_str = False
             i += 1
         elif c == '"':
             in_str = True
             out.append(c)
             i += 1
-        elif c == '/' and i + 1 < n and t[i + 1] == '/':
-            j = t.find('\n', i)
+        elif c == "/" and i + 1 < n and text[i + 1] == "/":
+            j = text.find("\n", i)
             i = n if j == -1 else j
         else:
             out.append(c)
             i += 1
-    return ''.join(out)
+    return "".join(out)
 
 
 def _load_jsonc(path):
-    return json.loads(_strip_comments(open(path, encoding='utf-8').read()))
+    with open(path, encoding="utf-8") as f:
+        return json.loads(_strip_comments(f.read()))
 
 
-def _dump_jsonc(cfg, path):
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump(cfg, f, indent=2, ensure_ascii=False)
+def _resolve_logo_url(ctx, distro):
+    """Match exact distro first, then base distro from ID_LIKE, then OS/linux."""
+    for cand in [distro, *getattr(ctx, "distro_like", []), ctx.os, "linux"]:
+        if cand in DISTRO_LOGO_URLS:
+            return cand, DISTRO_LOGO_URLS[cand]
+    return "linux", DISTRO_LOGO_URLS["linux"]
 
 
-def collect_options(ctx):
-    print()
-    print("fastfetch · pick options")
-    logo, _ = tuitui.pick("Logo:  1) auto OS logo   2) random set   3) fixed per-OS logo  : ",
-                            ["auto", "random", "fixed"], default=3)
-    colors, _ = tuitui.pick("Colors:  1) starship palette   2) default  : ",
-                             ["starship", "default"], default=1)
-    modules, _ = tuitui.pick(
-        "Modules:  1) full   2) medium   3) compact-hardware   4) compact-software  : ",
-        ["full", "medium", "compact-hardware", "compact-software"], default=2)
-    return {"logo": logo, "colors": colors, "modules": modules}
+def _download_os_logo(ctx, distro, dest_path):
+    matched, url = _resolve_logo_url(ctx, distro)
+    if ctx.dry_run:
+        ctx.log(f"  ✓ [dry-run] would download {matched} PNG ({url}) -> {ctx.short_path(dest_path)}")
+        return True
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "raindrops/1.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = resp.read()
+        if not data.startswith(b"\x89PNG"):
+            raise ValueError("response is not a valid PNG")
+        os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+        with open(dest_path, "wb") as f:
+            f.write(data)
+        ctx.log(f"  ✓ downloaded {matched} logo -> {ctx.short_path(dest_path)}")
+        return True
+    except Exception as exc:
+        ctx.log(f"  ! could not download {matched} logo ({exc}); falling back to auto ASCII")
+        return False
 
 
-def install(ctx, options=None):
-    options = options or {"logo": "fixed", "colors": "starship", "modules": "medium"}
-    logo = options.get("logo", "fixed")
-    colors = options.get("colors", "starship")
-    modules = options.get("modules", "medium")
-    src_dir = os.path.join(ctx.repo, ".config", "fastfetch")
-    dest_dir = os.path.join(ctx.home, ".config", "fastfetch")
-    os.makedirs(dest_dir, exist_ok=True)
+def _apply_boxed_style(cfg, box_mode, theme):
+    key_w = 12
+    val_w = 50
+    outer_w = key_w + 1 + val_w
 
-    k_src = os.path.join(src_dir, "config.jsonc")
-    n_src = os.path.join(src_dir, "config.nokitty.jsonc")
-    _backup(os.path.join(dest_dir, "config.jsonc"))
-    kitty = _load_jsonc(k_src)
-    nokitty = _load_jsonc(n_src)
+    if theme is not None:
+        border_color = theme["secondary"]
+        key_color = theme["accent"]
+        title_color = theme["error"]
+        br, bg, bb = themes.hex_to_rgb(border_color)
+        ansi_border = f"\u001b[38;2;{br};{bg};{bb}m"
+    else:
+        border_color = "keys"
+        key_color = "keys"
+        title_color = "title"
+        ansi_border = "\u001b[90m"
 
-    if colors == "starship":
-        for cfg in (kitty, nokitty):
-            cfg.setdefault("display", {})["color"] = {
-                "keys": "#769ff0", "title": "#f7768b", "output": "", "separator": "#a3aed2"
-            }
+    display = cfg.setdefault("display", {})
+    display["key"] = {"type": "string"}
 
-    if logo == "auto":
-        nokitty["logo"]["type"] = "auto"
-        nokitty["logo"]["source"] = "null"
-    elif logo == "random":
-        nokitty["logo"]["type"] = "file"
-        nokitty["logo"]["source"] = "~/.config/fastfetch/logos/*.png"
+    if box_mode in ("boxed", "outer-box"):
+        display["separator"] = ""
+        # Save cursor after key column, jump right to draw closing '│', then restore
+        display["constants"] = [f"\u001b[s\u001b[{val_w}C{ansi_border}│\u001b[u"]
+        right_rail = "{$1} "
+    else:
+        display["separator"] = " "
+        display.pop("constants", None)
+        right_rail = ""
+
+    def _rule(left, mid, right, section_title=None):
+        if box_mode == "keys-only":
+            return {"type": "custom", "key": f"{{#{border_color}}}{left}{'─' * key_w}{right}"}
+        if box_mode == "outer-box":
+            if section_title:
+                rem = max(outer_w - len(f"─ {section_title} "), 1)
+                bar = f"─ {{#{key_color}}}{section_title}{{#{border_color}}} {'─' * rem}"
+            else:
+                bar = "─" * outer_w
+            return {"type": "custom", "key": f"{{#{border_color}}}{left}{bar}{right}"}
+        if section_title:
+            rem = max(val_w - len(f"─ {section_title} "), 1)
+            val_bar = f"─ {{#{key_color}}}{section_title}{{#{border_color}}} {'─' * rem}"
+        else:
+            val_bar = "─" * val_w
+        return {"type": "custom", "key": f"{{#{border_color}}}{left}{'─' * key_w}{mid}{val_bar}{right}"}
+
+    raw_mods = [
+        m for m in cfg.get("modules", [])
+        if isinstance(m, dict) and m.get("type") not in ("separator", "custom")
+    ]
+
+    def fmt_mod(m):
+        t = m.get("type", "")
+        label = LABELS.get(t, t.capitalize())[:8].ljust(8)
+        color = title_color if t == "title" else key_color
+        icon = m.get("keyIcon", "•")
+        if box_mode == "outer-box":
+            m["key"] = f"{{#{border_color}}}│ {{#{color}}}{icon} {label}  {right_rail}"
+        else:
+            m["key"] = f"{{#{border_color}}}│ {{#{color}}}{icon} {label} {{#{border_color}}}│{right_rail}"
+        if t == "title":
+            m["format"] = "{user-name-colored}@{host-name-colored}"
+        return m
+
+    title_mods = [fmt_mod(m) for m in raw_mods if m.get("type") == "title"]
+    sw_mods = [fmt_mod(m) for m in raw_mods if m.get("type") not in HARDWARE and m.get("type") not in ("title", "colors")]
+    hw_mods = [fmt_mod(m) for m in raw_mods if m.get("type") in HARDWARE]
+    color_mods = [fmt_mod(m) for m in raw_mods if m.get("type") == "colors"]
+
+    sections = [
+        (name, mods)
+        for name, mods in ((None, title_mods), ("System", sw_mods), ("Hardware", hw_mods), ("Palette", color_mods))
+        if mods
+    ]
+
+    framed = []
+    for idx, (sec_name, mods) in enumerate(sections):
+        framed.append(_rule("╭", "┬", "╮", sec_name) if idx == 0 else _rule("├", "┼", "┤", sec_name))
+        framed.extend(mods)
+    framed.append(_rule("╰", "┴", "╯"))
+    cfg["modules"] = framed
+
+
+def _configure(cfg, is_kitty, distro, logo, colors, modules, style, theme=None, png_available=True):
+    active_theme = (theme or themes.get_theme()) if colors in ("theme", "starship") else None
+
+    if active_theme is not None:
+        cfg.setdefault("display", {})["color"] = {
+            "keys": active_theme["accent"],
+            "title": active_theme["error"],
+            "output": active_theme["text"],
+            "separator": active_theme["secondary"],
+        }
+    else:
+        cfg.setdefault("display", {}).pop("color", None)
+
+    ascii_colors = {"1": active_theme["accent"], "2": active_theme["highlight"]} if active_theme else {}
+    if logo == "raindrops-ascii":
+        cfg["logo"] = {
+            "type": "file",
+            "source": "~/.config/fastfetch/logos/ascii/raincloud.txt",
+            "color": ascii_colors,
+            "padding": {"top": 1, "left": 0, "right": 3},
+        }
+    elif logo in ("os-png", "fixed") and is_kitty and png_available:
+        cfg["logo"] = {
+            "type": "kitty",
+            "source": f"~/.config/fastfetch/logos/{distro}.png",
+            "width": 36,
+            "padding": {"top": 0, "left": 0, "right": 3},
+            "cache": "regen",
+        }
+    else:
+        cfg["logo"] = {
+            "type": "auto",
+            "padding": {"top": 0, "left": 0, "right": 2},
+            "cache": "regen",
+        }
+        if ascii_colors:
+            cfg["logo"]["color"] = ascii_colors
 
     keep_set = PRESETS.get(modules)
     if keep_set is not None:
-        def keep(m):
-            if isinstance(m, dict):
-                return m.get("type") in keep_set
-            return m in keep_set  # string module (e.g. "break")
-        for cfg in (kitty, nokitty):
-            cfg["modules"] = [m for m in cfg.get("modules", []) if keep(m)]
+        keep_all = keep_set | {"title", "separator", "colors"}
+        cfg["modules"] = [
+            m for m in cfg.get("modules", [])
+            if (isinstance(m, dict) and m.get("type") in keep_all) or m == "break"
+        ]
 
-    # Nerd Font box: frame the output with real box-drawing characters
-    # (╭─╮ top, ╰─╯ bottom) and give every content module a `│...│`-bordered
-    # key, keeping its Nerd Font keyIcon. Only for the non-full presets
-    # (full is too large to box).
-    if modules != "full":
-        # Key column width: just wide enough for the longest label
-        # ("Display"/"Battery" = 7 chars) with a little padding.
-        BOX_W = 10
-        # Frame width: the top/bottom borders and the divider must be wider
-        # than the keys so the frame reaches past the longest value (the
-        # values render to the right of the key column, outside a same-width
-        # frame). Sized so the bottom border's right edge lands on the
-        # longest value's end.
-        BORD_W = 55
-        LABELS = {
-            "os": "OS", "kernel": "Kernel", "host": "Host", "uptime": "Uptime",
-            "packages": "Packages", "shell": "Shell", "de": "DE", "wm": "WM",
-            "terminal": "Terminal", "terminalfont": "Font",
-            "cpu": "CPU", "gpu": "GPU", "memory": "Memory", "swap": "Swap",
-            "disk": "Disk", "battery": "Battery", "poweradapter": "Power",
-            "display": "Display",
-        }
-        top = {"type": "custom", "key": "╭" + "─" * BORD_W + "╮"}
-        bottom = {"type": "custom", "key": "╰" + "─" * BORD_W + "╯"}
-        divider = {"type": "custom", "key": "├" + "─" * BORD_W + "┤"}
-        for cfg in (kitty, nokitty):
-            mods = []
-            for m in cfg.get("modules", []):
-                if isinstance(m, dict):
-                    t = m.get("type")
-                    label = LABELS.get(t, (m.get("key") or t or "").strip())
-                    m["key"] = "│" + label.ljust(BOX_W) + "│"
-                mods.append(m)
-            if modules == "medium":
-                mid = len(mods) // 2
-                mods = mods[:mid] + [divider] + mods[mid:]
-            cfg["modules"] = [top] + mods + [bottom]
+    if style in ("boxed", "outer-box", "keys-only"):
+        _apply_boxed_style(cfg, box_mode=style, theme=active_theme)
 
-    _dump_jsonc(kitty, os.path.join(dest_dir, "config.jsonc"))
-    _dump_jsonc(nokitty, os.path.join(dest_dir, "config.nokitty.jsonc"))
+    return cfg
 
+
+def install(ctx, options=None):
+    options = options or {}
+    default_logo = "auto" if ctx.os in ("windows", "android") else "os-png"
+    logo = options.get("logo", default_logo)
+    colors = options.get("colors", "theme")
+    modules = options.get("modules", "medium")
+    style = options.get("style", "boxed")
+    theme = getattr(ctx, "theme", None) or themes.get_theme()
+    distro = getattr(ctx, "distro", ctx.os)
+
+    src_dir = os.path.join(ctx.repo, ".config", "fastfetch")
+    dest_dir = os.path.join(ctx.config_dir, "fastfetch")
     logos_dir = os.path.join(dest_dir, "logos")
-    os.makedirs(logos_dir, exist_ok=True)
-    for f in ["cachyos", "macos", "android", "linux", "windows"]:
-        shutil.copyfile(os.path.join(src_dir, "logos", f"{f}.png"),
-                         os.path.join(logos_dir, f"{f}.png"))
 
-    if logo == "fixed":
-        shutil.copyfile(os.path.join(src_dir, "logos", f"{ctx.os}.png"),
-                         os.path.join(ctx.home, "logo.png"))
-    print(f"fastfetch installed (OS: {ctx.os}, logo: {logo}, colors: {colors}, modules: {modules}).")
+    png_ok = False
+    if logo in ("os-png", "fixed"):
+        png_ok = _download_os_logo(ctx, distro, os.path.join(logos_dir, f"{distro}.png"))
 
+    ascii_dest_dir = os.path.join(logos_dir, "ascii")
+    if logo == "raindrops-ascii":
+        ascii_src_dir = os.path.join(src_dir, "ascii")
+        if os.path.isdir(ascii_src_dir):
+            for fname in sorted(os.listdir(ascii_src_dir)):
+                if fname.endswith(".txt"):
+                    ctx.copy_file(os.path.join(ascii_src_dir, fname), os.path.join(ascii_dest_dir, fname), backup=False)
 
-def _backup(path):
-    if os.path.exists(path):
-        ts = time.strftime("%Y%m%d_%H%M%S")
-        bak = f"{path}.bak.{ts}"
-        shutil.copyfile(path, bak)
-        print(f"  ↺ backed up {os.path.basename(bak)}")
-        return bak
-    return None
+    custom_dir = os.path.join(logos_dir, "custom")
+    if logo == "custom":
+        ctx.write_file(
+            os.path.join(custom_dir, "README.md"),
+            "# Custom Fastfetch Logos\n\n"
+            "Drop .png, .jpg, .webp, or .txt files here.\n"
+            "fish_greeting will pick one at random on shell startup.\n",
+            backup=False,
+        )
 
+    kitty = _configure(
+        _load_jsonc(os.path.join(src_dir, "config.jsonc")),
+        True, distro, logo, colors, modules, style, theme=theme, png_available=png_ok,
+    )
+    nokitty = _configure(
+        _load_jsonc(os.path.join(src_dir, "config.nokitty.jsonc")),
+        False, distro, logo, colors, modules, style, theme=theme, png_available=png_ok,
+    )
 
-# The Textual TUI lives in the top-level install.py and reads this
-# module's OPTIONS model; nothing here needs to import Textual directly.
-SCREEN = None
+    kitty_json = json.dumps(kitty, indent=2, ensure_ascii=False) + "\n"
+    nokitty_json = json.dumps(nokitty, indent=2, ensure_ascii=False) + "\n"
+
+    ctx.write_file(os.path.join(dest_dir, "config.jsonc"), kitty_json, backup=True)
+    if nokitty_json != kitty_json:
+        ctx.write_file(os.path.join(dest_dir, "config.nokitty.jsonc"), nokitty_json, backup=True)
+
+    marker = os.path.join(dest_dir, ".random-dir")
+    if logo == "raindrops-ascii":
+        ctx.write_file(marker, ascii_dest_dir + "\n", backup=False)
+    elif logo == "custom":
+        ctx.write_file(marker, custom_dir + "\n", backup=False)
+    elif os.path.exists(marker) and not ctx.dry_run:
+        os.remove(marker)
+
+    ctx.log(f"fastfetch ready (distro: {distro}, logo: {logo}, colors: {colors}, modules: {modules}, style: {style}).")
