@@ -1,6 +1,9 @@
 """fastfetch installer."""
 import json
 import os
+import re
+import shutil
+import subprocess
 import urllib.request
 
 from lib import themes
@@ -251,20 +254,75 @@ def _apply_boxed_style(cfg, box_mode, theme):
     cfg["modules"] = framed
 
 
-def _configure(cfg, is_kitty, distro, logo, colors, modules, style, theme=None, png_available=True):
+def _probe_flag(flag):
+    try:
+        res = subprocess.run(
+            ["fastfetch", "--help", flag],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        out = (res.stdout or "") + (res.stderr or "")
+        return f"--{flag}" in out and "Error:" not in out
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _detect_fastfetch():
+    """Detect installed fastfetch version and supported logo-cache flag."""
+    if not shutil.which("fastfetch"):
+        return {"version": None, "version_str": None, "cache_key": None}
+
+    ver = None
+    ver_str = None
+    try:
+        res = subprocess.run(["fastfetch", "--version"], capture_output=True, text=True, timeout=3)
+        m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", res.stdout or "")
+        if m:
+            ver = (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+            ver_str = ".".join(str(x) for x in ver)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    cache_key = None
+    if _probe_flag("logo-cache"):
+        cache_key = "cache"
+    elif _probe_flag("logo-recache"):
+        cache_key = "recache"
+
+    return {"version": ver, "version_str": ver_str, "cache_key": cache_key}
+
+
+def _configure(cfg, is_kitty, distro, logo, colors, modules, style, theme=None, png_available=True, ff_info=None):
+    ff_info = ff_info or {"version": None, "version_str": None, "cache_key": None}
+    ver = ff_info.get("version")
+    cache_key = ff_info.get("cache_key")
+    supports_hex = ver is None or ver >= (2, 20, 0)
+
     active_theme = (theme or themes.get_theme()) if colors in ("theme", "starship") else None
 
-    if active_theme is not None:
+    if active_theme is not None and supports_hex:
         cfg.setdefault("display", {})["color"] = {
             "keys": active_theme["accent"],
             "title": active_theme["error"],
             "output": active_theme["text"],
             "separator": active_theme["secondary"],
         }
+    elif active_theme is not None:
+        cfg.setdefault("display", {})["color"] = {
+            "keys": "blue",
+            "title": "magenta",
+            "output": "default",
+            "separator": "cyan",
+        }
     else:
         cfg.setdefault("display", {}).pop("color", None)
 
-    ascii_colors = {"1": active_theme["accent"], "2": active_theme["highlight"]} if active_theme else {}
+    ascii_colors = (
+        {"1": active_theme["accent"], "2": active_theme["highlight"]}
+        if (active_theme and supports_hex)
+        else {}
+    )
     if logo == "raindrops-ascii":
         cfg["logo"] = {
             "type": "file",
@@ -273,12 +331,17 @@ def _configure(cfg, is_kitty, distro, logo, colors, modules, style, theme=None, 
             "padding": {"top": 1, "left": 0, "right": 3},
         }
     elif logo in ("os-png", "fixed") and is_kitty and png_available:
-        cfg["logo"] = {
+        logo_cfg = {
             "type": "kitty",
             "source": f"~/.config/fastfetch/logos/{distro}.png",
             "width": 36,
             "padding": {"top": 0, "left": 0, "right": 3},
         }
+        if cache_key == "cache":
+            logo_cfg["cache"] = "regen"
+        elif cache_key == "recache":
+            logo_cfg["recache"] = True
+        cfg["logo"] = logo_cfg
     else:
         cfg["logo"] = {
             "type": "auto",
@@ -296,7 +359,7 @@ def _configure(cfg, is_kitty, distro, logo, colors, modules, style, theme=None, 
         ]
 
     if style in ("boxed", "outer-box", "keys-only"):
-        _apply_boxed_style(cfg, box_mode=style, theme=active_theme)
+        _apply_boxed_style(cfg, box_mode=style, theme=(active_theme if supports_hex else None))
 
     return cfg
 
@@ -310,6 +373,7 @@ def install(ctx, options=None):
     style = options.get("style", "boxed")
     theme = getattr(ctx, "theme", None) or themes.get_theme()
     distro = getattr(ctx, "distro", ctx.os)
+    ff_info = _detect_fastfetch()
 
     src_dir = os.path.join(ctx.repo, ".config", "fastfetch")
     dest_dir = os.path.join(ctx.config_dir, "fastfetch")
@@ -339,11 +403,11 @@ def install(ctx, options=None):
 
     kitty = _configure(
         _load_jsonc(os.path.join(src_dir, "config.jsonc")),
-        True, distro, logo, colors, modules, style, theme=theme, png_available=png_ok,
+        True, distro, logo, colors, modules, style, theme=theme, png_available=png_ok, ff_info=ff_info,
     )
     nokitty = _configure(
         _load_jsonc(os.path.join(src_dir, "config.nokitty.jsonc")),
-        False, distro, logo, colors, modules, style, theme=theme, png_available=png_ok,
+        False, distro, logo, colors, modules, style, theme=theme, png_available=png_ok, ff_info=ff_info,
     )
 
     kitty_json = json.dumps(kitty, indent=2, ensure_ascii=False) + "\n"
@@ -361,4 +425,8 @@ def install(ctx, options=None):
     elif os.path.exists(marker) and not ctx.dry_run:
         os.remove(marker)
 
-    ctx.log(f"fastfetch ready (distro: {distro}, logo: {logo}, colors: {colors}, modules: {modules}, style: {style}).")
+    ver_note = f", fastfetch {ff_info['version_str']}" if ff_info["version_str"] else ""
+    ctx.log(
+        f"fastfetch ready (distro: {distro}, logo: {logo}, colors: {colors}, "
+        f"modules: {modules}, style: {style}{ver_note})."
+    )
