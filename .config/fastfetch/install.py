@@ -170,17 +170,21 @@ def _download_os_logo(ctx, distro, dest_path):
         return False
 
 
+def _sgr(hex_str):
+    r, g, b = themes.hex_to_rgb(hex_str)
+    return f"38;2;{r};{g};{b}"
+
+
 def _apply_boxed_style(cfg, box_mode, theme):
     key_w = 12
     val_w = 50
     outer_w = key_w + 1 + val_w
 
     if theme is not None:
-        border_color = theme["secondary"]
-        key_color = theme["accent"]
-        title_color = theme["error"]
-        br, bg, bb = themes.hex_to_rgb(border_color)
-        ansi_border = f"\u001b[38;2;{br};{bg};{bb}m"
+        border_color = _sgr(theme["secondary"])
+        key_color = _sgr(theme["accent"])
+        title_color = _sgr(theme["error"])
+        ansi_border = f"\u001b[{border_color}m"
     else:
         border_color = "keys"
         key_color = "keys"
@@ -295,32 +299,23 @@ def _detect_fastfetch():
 
 def _configure(cfg, is_kitty, distro, logo, colors, modules, style, theme=None, png_available=True, ff_info=None):
     ff_info = ff_info or {"version": None, "version_str": None, "cache_key": None}
-    ver = ff_info.get("version")
     cache_key = ff_info.get("cache_key")
-    supports_hex = ver is None or ver >= (2, 20, 0)
 
     active_theme = (theme or themes.get_theme()) if colors in ("theme", "starship") else None
 
-    if active_theme is not None and supports_hex:
+    if active_theme is not None:
         cfg.setdefault("display", {})["color"] = {
-            "keys": active_theme["accent"],
-            "title": active_theme["error"],
-            "output": active_theme["text"],
-            "separator": active_theme["secondary"],
-        }
-    elif active_theme is not None:
-        cfg.setdefault("display", {})["color"] = {
-            "keys": "blue",
-            "title": "magenta",
-            "output": "default",
-            "separator": "cyan",
+            "keys": _sgr(active_theme["accent"]),
+            "title": _sgr(active_theme["error"]),
+            "output": _sgr(active_theme["text"]),
+            "separator": _sgr(active_theme["secondary"]),
         }
     else:
         cfg.setdefault("display", {}).pop("color", None)
 
     ascii_colors = (
-        {"1": active_theme["accent"], "2": active_theme["highlight"]}
-        if (active_theme and supports_hex)
+        {"1": _sgr(active_theme["accent"]), "2": _sgr(active_theme["highlight"])}
+        if active_theme
         else {}
     )
     if logo == "raindrops-ascii":
@@ -359,7 +354,7 @@ def _configure(cfg, is_kitty, distro, logo, colors, modules, style, theme=None, 
         ]
 
     if style in ("boxed", "outer-box", "keys-only"):
-        _apply_boxed_style(cfg, box_mode=style, theme=(active_theme if supports_hex else None))
+        _apply_boxed_style(cfg, box_mode=style, theme=active_theme)
 
     return cfg
 

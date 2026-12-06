@@ -11,10 +11,10 @@
   "display": {
     "separator": ": ",
     "color": {
-      "keys": "#769ff0",
-      "title": "#f7768b",
-      "output": "#e3e5e5",
-      "separator": "#a3aed2"
+      "keys": "38;2;118;159;240",
+      "title": "38;2;247;118;139",
+      "output": "38;2;227;229;229",
+      "separator": "38;2;163;174;210"
     },
     "brightColor": true,
     "key": {
