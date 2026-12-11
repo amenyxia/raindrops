@@ -2,6 +2,7 @@
 """raindrops dotfiles installer entrypoint."""
 import argparse
 import os
+import shutil
 import sys
 
 REPO = os.path.dirname(os.path.abspath(__file__))
@@ -38,7 +39,56 @@ def parse_args(argv):
     parser.add_argument("-l", "--list", action="store_true", help="List available tools, themes, and fonts.")
     parser.add_argument("-n", "--dry-run", action="store_true", help="Preview changes without modifying files.")
     parser.add_argument("--no-tui", action="store_true", help="Use plain-text prompts instead of the TUI.")
+    parser.add_argument("--cache", action="store_true", help="Keep TUI deps cached across runs (handled by bootstrap).")
+    parser.add_argument("--cleanup", action="store_true", help="Remove cached raindrops TUI deps.")
+    parser.add_argument("--cleanup-backups", action="store_true", help="Remove saved config backups (~/.config/.raindrops-backups).")
     return parser.parse_args(argv)
+
+
+def _dir_size(path):
+    total = 0
+    for root, _, files in os.walk(path):
+        for fn in files:
+            try:
+                total += os.path.getsize(os.path.join(root, fn))
+            except OSError:
+                pass
+    return total
+
+
+def _fmt_bytes(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.1f} {unit}" if unit != "B" else f"{n} B"
+        n /= 1024.0
+    return f"{n:.1f} GB"
+
+
+def _run_cleanup(ctx, clean_cache, clean_backups):
+    targets = []
+    if clean_cache:
+        if ctx.os == "windows":
+            base = os.environ.get("LOCALAPPDATA") or os.path.join(ctx.home, "AppData", "Local")
+            targets.append(("cache", os.path.join(base, "raindrops")))
+        else:
+            cache_base = os.environ.get("XDG_CACHE_HOME") or os.path.join(ctx.home, ".cache")
+            targets.append(("cache", os.path.join(cache_base, "raindrops")))
+    if clean_backups:
+        targets.append(("backups", os.path.join(ctx.config_dir, ".raindrops-backups")))
+
+    removed_any = False
+    for label, path in targets:
+        if not os.path.exists(path):
+            print(f"raindrops: no {label} found at {ctx.short_path(path)}")
+            continue
+        size = _fmt_bytes(_dir_size(path))
+        if ctx.dry_run:
+            print(f"  [dry-run] would remove {ctx.short_path(path)} ({size})")
+        else:
+            shutil.rmtree(path, ignore_errors=True)
+            print(f"  ✓ removed {ctx.short_path(path)} ({size})")
+        removed_any = True
+    return 0 if removed_any or True else 0
 
 
 def _print_list(ctx, tools):
@@ -100,6 +150,10 @@ def _run_cli_targets(ctx, tools, targets, install_pkgs):
 def main(argv=None):
     args = parse_args(argv if argv is not None else sys.argv[1:])
     ctx = context.Ctx(repo=REPO, dry_run=args.dry_run, theme_id=args.theme, font_id=args.font)
+
+    if args.cleanup or args.cleanup_backups:
+        return _run_cleanup(ctx, args.cleanup, args.cleanup_backups)
+
     tools = context.discover_tools(REPO)
 
     if args.list:

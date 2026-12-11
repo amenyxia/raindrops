@@ -17,27 +17,40 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/amenyxia/raindrops/master/install.ps1 | iex
 ```
 
-From a local checkout:
-```sh
-./install.sh                                      # interactive TUI
-./install.sh --dry-run                            # preview without writing files
-./install.sh --list                               # list tools, themes, and fonts
-./install.sh all --theme amethyst --font firacode # install all supported configs with defaults
-./install.sh terminal starship fastfetch          # install specific configs
-./install.sh all --install-packages               # also install missing packages via OS package manager
-./install.sh --no-tui                             # plain-text prompts instead of Textual
-```
-
-Non-interactive remote install:
+Pass CLI arguments remotely with `sh -s --`:
 ```sh
 curl -fsSL https://raw.githubusercontent.com/amenyxia/raindrops/master/install.sh | sh -s -- all
+curl -fsSL https://raw.githubusercontent.com/amenyxia/raindrops/master/install.sh | sh -s -- fastfetch starship --theme amethyst
+curl -fsSL https://raw.githubusercontent.com/amenyxia/raindrops/master/install.sh | sh -s -- --cleanup
 ```
+
+## CLI options
+
+All flags work with `./install.sh`, `.\install.ps1`, `python3 install.py`, or `curl ... | sh -s -- <args>`:
+
+| Argument / Flag | Description |
+| --- | --- |
+| *(none)* | Launch interactive TUI (falls back to plain-text prompts if Textual is unavailable) |
+| `all` | Non-interactively install every config supported on this OS with default options |
+| `<tool> [<tool> ...]` | Non-interactively install specific tool(s) (e.g. `fastfetch starship terminal`) |
+| `-t`, `--theme <id>` | Set color theme (`raindrops`, `amethyst`, `catppuccin-mocha`, `emerald`, `ocean`, `indigo`, `nord`) |
+| `-f`, `--font <id>` | Set monospace Nerd Font (`jetbrains`, `firacode`, `meslo`, `cascadia`, `fantasque`, `hack`, `iosevka`) |
+| `-l`, `--list` | List supported tools, themes, and fonts for this OS and exit |
+| `-n`, `--dry-run` | Show what would be backed up, written, or removed without touching disk |
+| `--no-tui` | Use zero-dependency plain-text prompts instead of the Textual TUI |
+| `--install-packages` | Also install missing programs for selected tools via your OS package manager (CLI mode) |
+| `--cache` | Keep Textual cached in `~/.cache/raindrops` across runs (by default temp deps are deleted on exit) |
+| `--cleanup` | Remove cached TUI dependencies (`~/.cache/raindrops` or `%LOCALAPPDATA%\raindrops`) |
+| `--cleanup-backups` | Remove saved config backups (`~/.config/.raindrops-backups`) |
+| `-h`, `--help` | Show CLI help |
+
+Environment variables for `install.sh` / `install.ps1`:
+- `REPO_URL`: override the git repo URL to clone
+- `RAINDROPS_REMOTE=1`: force remote clone even when running `./install.sh` from a local checkout
 
 ## TUI keys
 
-`install.sh` / `install.ps1` installs [Textual](https://github.com/Textualize/textual) into a temporary venv (cleaned up on exit) and falls back to plain-text prompts if Textual can't be installed.
-
-- `↑` / `↓` (or `j` / `k`): move cursor
+- `↑` / `↓` (or `j` / `k`): move cursor (or scroll install logs)
 - `←` / `→` on **Theme** (or `t`): cycle color theme with a live preview card
 - `←` / `→` on **Font** (or `f`): cycle monospace Nerd Font
 - `Space` / `Enter`: toggle item or run install
@@ -45,7 +58,7 @@ curl -fsSL https://raw.githubusercontent.com/amenyxia/raindrops/master/install.s
 - `←` / `Esc`: go back
 - `a`: toggle all tools
 - `r`: reset current tool's options to defaults
-- `p` (on summary screen): install missing packages for the tools you selected
+- `p` (on summary screen): install missing packages with live logs inside the TUI
 - `q` / `Esc`: quit
 
 ## Themes and fonts
@@ -58,7 +71,7 @@ curl -fsSL https://raw.githubusercontent.com/amenyxia/raindrops/master/install.s
 | Tool | Platforms | What it sets up |
 | --- | --- | --- |
 | `btop` | Linux, macOS, Termux | `btop.conf` + theme file matched to the selected palette |
-| `fastfetch` | All | Fastfetch config, 4 box styles (`boxed`, `outer-box`, `keys-only`, `plain`), theme colors, and logo modes (`os-png` downloads your distro PNG, `auto`, `raindrops-ascii`, or `custom`) |
+| `fastfetch` | All | Auto-adapts to installed Fastfetch 2.x version, 4 box styles (`boxed`, `outer-box`, `keys-only`, `plain`), theme colors, and logo modes (`os-png` downloads your distro PNG, `auto`, `raindrops-ascii`, or `custom`) |
 | `fish` | Linux, macOS, Termux | `config.fish`, syntax colors (`conf.d/raindrops-theme.fish`), optional abbreviations, Starship init, and functions (`fish_greeting`, `llmcpy`, `img`, `extract`, `mkcd`, `cls`, `venv`, `unvenv`, `gs`, `up`) |
 | `powershell` | Windows | `raindrops.ps1` sourced from your PowerShell profile: PSReadLine colors, `mkcd`/`up`/`gs`/`llmcpy`/`venv`/`unvenv`, Fastfetch greeting, Starship init |
 | `starship` | All | Powerline prompt with `default`, `minimal`, and `mobile` profiles + shell wiring |
@@ -76,11 +89,11 @@ install.ps1             PowerShell bootstrap (Windows)
 install.py              CLI entrypoint
 lib/
   context.py            OS/distro detection, filesystem/backup helpers, tool discovery
-  tui.py                Textual TUI and rain background
+  tui.py                Textual TUI, rain background, live install/package log streaming
   prompts.py            plain-text fallback prompters
   themes.py             color themes and per-tool renderers
   fonts.py              Nerd Font list, fc-list check, user-folder downloader
-  packages.py           base-distro package manager commands
+  packages.py           base-distro package manager detection and streaming runner
 .config/
   btop/                 install.py
   fastfetch/            config.jsonc, config.nokitty.jsonc, ascii/*.txt, install.py
@@ -90,8 +103,10 @@ lib/
   terminal/             kitty/kitty.conf, install.py
 ```
 
-## Notes
+## Cleanup & backups
 
-- Existing files are backed up under `~/.config/.raindrops-backups/<timestamp>/` before being overwritten.
+- Remote repo clones (sparse checkout skipping `assets/`) and temporary TUI dependencies live in a temp folder and are deleted automatically on exit.
+- Pass `--cache` if you want to keep Textual cached in `~/.cache/raindrops` (`%LOCALAPPDATA%\raindrops` on Windows) across runs, and `--cleanup` to remove it later.
+- Existing config files are backed up under `~/.config/.raindrops-backups/<timestamp>/` before overwriting. Run `./install.sh --cleanup-backups` to clear saved backups.
 - System packages are not touched unless you press `p` on the summary screen or pass `--install-packages`.
 - Licensed under the [MIT License](LICENSE).

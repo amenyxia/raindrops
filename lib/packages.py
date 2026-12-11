@@ -5,6 +5,8 @@ import subprocess
 
 BASE_DISTRO_MANAGERS = {
     "arch": "pacman",
+    "archlinux": "pacman",
+    "archarm": "pacman",
     "debian": "apt-get",
     "ubuntu": "apt-get",
     "fedora": "dnf",
@@ -166,6 +168,51 @@ def build_install_commands(missing_keys, os_name, distro=None, distro_like=None)
 
     display = " && ".join(" ".join(shlex.quote(p) for p in cmd) for cmd in cmds)
     return mgr, cmds, display
+
+
+def needs_sudo_prompt(cmds):
+    """Return True if any command uses sudo and sudo credentials are not currently cached."""
+    if not any(cmd and cmd[0] == "sudo" for cmd in cmds):
+        return False
+    try:
+        res = subprocess.run(["sudo", "-n", "true"], capture_output=True, timeout=3)
+        return res.returncode != 0
+    except (OSError, subprocess.SubprocessError):
+        return True
+
+
+def stream_install_commands(cmds, on_line):
+    """Run package commands and stream stdout/stderr lines via on_line(text)."""
+    for cmd in cmds:
+        # Use --noconfirm for pacman when streaming non-interactively
+        run_cmd = list(cmd)
+        if len(run_cmd) >= 2 and run_cmd[0] == "sudo" and run_cmd[1] == "pacman" and "--noconfirm" not in run_cmd:
+            run_cmd.insert(3, "--noconfirm")
+        on_line(f"$ {' '.join(run_cmd)}")
+        try:
+            proc = subprocess.Popen(
+                run_cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+            assert proc.stdout is not None
+            for raw in proc.stdout:
+                line = raw.rstrip("\r\n")
+                if "\r" in line:
+                    line = line.rsplit("\r", 1)[-1]
+                if line:
+                    on_line("  " + line)
+            rc = proc.wait()
+            if rc != 0:
+                on_line(f"! command exited with code {rc}")
+                return False
+        except OSError as exc:
+            on_line(f"! failed to run {run_cmd[0]}: {exc}")
+            return False
+    on_line("✓ package installation finished.")
+    return True
 
 
 def run_install_commands(cmds):

@@ -12,6 +12,7 @@ set -u
 
 REPO_URL="${REPO_URL:-https://github.com/amenyxia/raindrops}"
 RAINDROPS_REMOTE="${RAINDROPS_REMOTE:-0}"
+CACHE_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/raindrops"
 
 find_python() {
   for c in python3 python; do
@@ -58,6 +59,33 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# Parse args to decide whether TUI or persistent cache is requested
+WANT_TUI=1
+USE_CACHE=0
+SKIP_NEXT=0
+for arg in "$@"; do
+  if [ "$SKIP_NEXT" -eq 1 ]; then
+    SKIP_NEXT=0
+    continue
+  fi
+  case "$arg" in
+    --no-tui|-h|--help|-l|--list|--cleanup|--cleanup-backups)
+      WANT_TUI=0
+      ;;
+    --cache)
+      USE_CACHE=1
+      ;;
+    -t|--theme|-f|--font)
+      SKIP_NEXT=1
+      ;;
+    --theme=*|--font=*|-n|--dry-run|--install-packages|-*)
+      ;;
+    *)
+      WANT_TUI=0
+      ;;
+  esac
+done
+
 SCRIPT_DIR=""
 if [ "$RAINDROPS_REMOTE" != "1" ] && [ -f "$0" ]; then
   SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
@@ -72,37 +100,21 @@ else
   fi
   TMPDIR_ROOT="$(mktemp -d)"
   REPO_DIR="$TMPDIR_ROOT/repo"
-  echo "raindrops: cloning $REPO_URL..."
-  if ! git clone --depth 1 "$REPO_URL" "$REPO_DIR" >/dev/null 2>&1; then
-    echo "raindrops: could not clone $REPO_URL" >&2
-    exit 1
+  echo "raindrops: fetching repo..."
+  # Sparse clone skips assets/preview.gif (~1.8 MB) so remote startup stays fast
+  if git clone --depth 1 --filter=blob:none --sparse "$REPO_URL" "$REPO_DIR" >/dev/null 2>&1 \
+     && git -C "$REPO_DIR" sparse-checkout set --no-cone '/*' '!/assets' >/dev/null 2>&1; then
+    :
+  else
+    rm -rf "$REPO_DIR"
+    if ! git clone --depth 1 "$REPO_URL" "$REPO_DIR" >/dev/null 2>&1; then
+      echo "raindrops: could not clone $REPO_URL" >&2
+      exit 1
+    fi
   fi
 fi
 
-# Skip Textual setup for non-interactive CLI flags or positional tool targets.
-WANT_TUI=1
-SKIP_NEXT=0
-for arg in "$@"; do
-  if [ "$SKIP_NEXT" -eq 1 ]; then
-    SKIP_NEXT=0
-    continue
-  fi
-  case "$arg" in
-    --no-tui|-h|--help|-l|--list)
-      WANT_TUI=0
-      ;;
-    -t|--theme|-f|--font)
-      SKIP_NEXT=1
-      ;;
-    --theme=*|--font=*|-n|--dry-run|--install-packages|-*)
-      ;;
-    *)
-      WANT_TUI=0
-      ;;
-  esac
-done
-
-# Re-attach /dev/tty when piped through curl | sh so interactive input works.
+# Re-attach /dev/tty when piped through curl | sh so interactive input works
 USE_DEV_TTY=0
 if [ -t 0 ] && [ -t 1 ]; then
   :
@@ -116,21 +128,36 @@ RUN_PY="$PY"
 EXTRA_PYTHONPATH=""
 
 if [ "$WANT_TUI" -eq 1 ]; then
-  if ! "$PY" -c "import textual" >/dev/null 2>&1; then
-    if [ -z "$TMPDIR_ROOT" ]; then
-      TMPDIR_ROOT="$(mktemp -d)"
+  if "$PY" -c "import textual" >/dev/null 2>&1; then
+    :
+  elif [ "$USE_CACHE" -eq 1 ] && [ -d "$CACHE_ROOT/deps" ] && PYTHONPATH="$CACHE_ROOT/deps${PYTHONPATH:+:$PYTHONPATH}" "$PY" -c "import textual" >/dev/null 2>&1; then
+    EXTRA_PYTHONPATH="$CACHE_ROOT/deps"
+  elif [ "$USE_CACHE" -eq 1 ] && [ -x "$CACHE_ROOT/venv/bin/python" ] && "$CACHE_ROOT/venv/bin/python" -c "import textual" >/dev/null 2>&1; then
+    RUN_PY="$CACHE_ROOT/venv/bin/python"
+  else
+    if [ "$USE_CACHE" -eq 1 ]; then
+      mkdir -p "$CACHE_ROOT"
+      DEPS_DIR="$CACHE_ROOT/deps"
+      VENV_DIR="$CACHE_ROOT/venv"
+      echo "raindrops: setting up TUI deps (cached at $CACHE_ROOT; run --cleanup to remove)..."
+    else
+      if [ -z "$TMPDIR_ROOT" ]; then
+        TMPDIR_ROOT="$(mktemp -d)"
+      fi
+      DEPS_DIR="$TMPDIR_ROOT/deps"
+      VENV_DIR="$TMPDIR_ROOT/venv"
+      echo "raindrops: setting up temporary TUI deps..."
     fi
-    VENV_DIR="$TMPDIR_ROOT/venv"
-    DEPS_DIR="$TMPDIR_ROOT/deps"
-    echo "raindrops: setting up temporary TUI environment..."
-    if command -v uv >/dev/null 2>&1 && uv venv --quiet "$VENV_DIR" >/dev/null 2>&1 && uv pip install --quiet --python "$VENV_DIR/bin/python" textual >/dev/null 2>&1; then
-      RUN_PY="$VENV_DIR/bin/python"
-    elif "$PY" -m venv "$VENV_DIR" >/dev/null 2>&1 && "$VENV_DIR/bin/pip" install --quiet --disable-pip-version-check textual >/dev/null 2>&1; then
-      RUN_PY="$VENV_DIR/bin/python"
-    elif "$PY" -m pip install --quiet --disable-pip-version-check --break-system-packages --target "$DEPS_DIR" textual >/dev/null 2>&1; then
+
+    # Prefer --target + --no-compile (skips slow venv/ensurepip creation and .pyc compilation)
+    if command -v uv >/dev/null 2>&1 && uv pip install --quiet --target "$DEPS_DIR" --python "$PY" --only-binary=:all: textual >/dev/null 2>&1; then
       EXTRA_PYTHONPATH="$DEPS_DIR"
-    elif "$PY" -m pip install --quiet --disable-pip-version-check --target "$DEPS_DIR" textual >/dev/null 2>&1; then
+    elif "$PY" -m pip install --quiet --disable-pip-version-check --no-compile --only-binary=:all: --break-system-packages --target "$DEPS_DIR" textual >/dev/null 2>&1; then
       EXTRA_PYTHONPATH="$DEPS_DIR"
+    elif "$PY" -m pip install --quiet --disable-pip-version-check --no-compile --only-binary=:all: --target "$DEPS_DIR" textual >/dev/null 2>&1; then
+      EXTRA_PYTHONPATH="$DEPS_DIR"
+    elif "$PY" -m venv "$VENV_DIR" >/dev/null 2>&1 && "$VENV_DIR/bin/pip" install --quiet --disable-pip-version-check --no-compile textual >/dev/null 2>&1; then
+      RUN_PY="$VENV_DIR/bin/python"
     else
       echo "raindrops: Textual unavailable, falling back to plain-text prompts." >&2
     fi

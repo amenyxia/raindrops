@@ -95,7 +95,7 @@ disabled = false
 style = "bg:#a3aed2 fg:#090c0c"
 format = '[$indicator]($style)'
 bash_indicator = "󱆃 "
-zsh_indicator = " "
+zsh_indicator = " "
 fish_indicator = "󰈺 "
 powershell_indicator = "󰨊 "
 cmd_indicator = " "
@@ -280,12 +280,12 @@ format = '[[ $symbol($version) ](fg:#769ff0 bg:#212736)]($style)'
 
 [status]
 disabled = false
-symbol = "[󰬅](bold fg:#f7768b) "
+symbol = "[󰅚](bold fg:#f7768b) "
 success_symbol = ""
 not_executable_symbol = "[󰷆](bold fg:#ffa22e) "
 not_found_symbol = "[󰩋](bold fg:#ff4d4d) "
-sigint_symbol = " "
-signal_symbol = " "
+sigint_symbol = "󰜺 "
+signal_symbol = "󱐋 "
 style = "bold fg:#f7768b"
 format = "$symbol"
 
@@ -306,9 +306,9 @@ disabled = false
 format = "[ $symbol$percentage ]($style)"
 full_symbol = "󰁹 "
 empty_symbol = "󰁺 "
-charging_symbol = " "
+charging_symbol = "󰂄 "
 discharging_symbol = "󰁹 "
-unknown_symbol = " "
+unknown_symbol = "󰂑 "
 
 [[battery.display]]
 threshold = 5
@@ -319,61 +319,61 @@ charging_symbol = "󰢟 "
 [[battery.display]]
 threshold = 10
 style = "fg:#ff4d4d bg:#394260"
-discharging_symbol = " "
+discharging_symbol = "󰁺 "
 charging_symbol = "󰢜 "
 
 [[battery.display]]
 threshold = 20
 style = "fg:#ff7a3d bg:#394260"
-discharging_symbol = " "
+discharging_symbol = "󰁻 "
 charging_symbol = "󰂆 "
 
 [[battery.display]]
 threshold = 30
 style = "fg:#ffa22e bg:#394260"
-discharging_symbol = " "
+discharging_symbol = "󰁼 "
 charging_symbol = "󰂇 "
 
 [[battery.display]]
 threshold = 40
 style = "fg:#ffc93a bg:#394260"
-discharging_symbol = " "
+discharging_symbol = "󰁽 "
 charging_symbol = "󰂈 "
 
 [[battery.display]]
 threshold = 50
 style = "fg:#f5d90a bg:#394260"
-discharging_symbol = " "
+discharging_symbol = "󰁾 "
 charging_symbol = "󰢝 "
 
 [[battery.display]]
 threshold = 60
 style = "fg:#c3e04a bg:#394260"
-discharging_symbol = " "
+discharging_symbol = "󰁿 "
 charging_symbol = "󰂉 "
 
 [[battery.display]]
 threshold = 70
 style = "fg:#7fd95a bg:#394260"
-discharging_symbol = " "
+discharging_symbol = "󰂀 "
 charging_symbol = "󰢞 "
 
 [[battery.display]]
 threshold = 80
 style = "fg:#45cf6e bg:#394260"
-discharging_symbol = " "
+discharging_symbol = "󰂁 "
 charging_symbol = "󰂊 "
 
 [[battery.display]]
 threshold = 90
 style = "fg:#22b85a bg:#394260"
-discharging_symbol = " "
+discharging_symbol = "󰂂 "
 charging_symbol = "󰂋 "
 
 [[battery.display]]
 threshold = 100
 style = "fg:#0e8f4a bg:#394260"
-discharging_symbol = " "
+discharging_symbol = "󰁹 "
 charging_symbol = "󰂅 "
 
 [character]

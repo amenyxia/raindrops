@@ -10,6 +10,7 @@
         .\install.ps1
         .\install.ps1 all
         .\install.ps1 starship fastfetch --dry-run
+        .\install.ps1 --cleanup
 #>
 
 param(
@@ -21,6 +22,7 @@ $ErrorActionPreference = "Stop"
 
 $RepoUrl = if ($env:REPO_URL) { $env:REPO_URL } else { "https://github.com/amenyxia/raindrops" }
 $ZipUrl  = if ($env:RAINDROPS_ZIP_URL) { $env:RAINDROPS_ZIP_URL } else { "$RepoUrl/archive/refs/heads/master.zip" }
+$CacheRoot = Join-Path ($env:LOCALAPPDATA) "raindrops"
 
 function Find-Python {
     foreach ($cmd in @("python", "python3")) {
@@ -54,6 +56,27 @@ if (-not $py) {
 
 $tmpRoot = $null
 try {
+    $wantTui = $true
+    $useCache = $false
+    $skipNext = $false
+    foreach ($a in $InstallerArgs) {
+        if ($skipNext) {
+            $skipNext = $false
+            continue
+        }
+        if ($a -in @("--no-tui", "-h", "--help", "-l", "--list", "--cleanup", "--cleanup-backups")) {
+            $wantTui = $false
+        } elseif ($a -eq "--cache") {
+            $useCache = $true
+        } elseif ($a -in @("-t", "--theme", "-f", "--font")) {
+            $skipNext = $true
+        } elseif ($a -like "--theme=*" -or $a -like "--font=*" -or $a -in @("-n", "--dry-run", "--install-packages")) {
+            continue
+        } elseif (-not $a.StartsWith("-")) {
+            $wantTui = $false
+        }
+    }
+
     $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { "" }
     if ($scriptDir -and (Test-Path (Join-Path $scriptDir "install.py")) -and (Test-Path (Join-Path $scriptDir ".config"))) {
         $repoDir = $scriptDir
@@ -64,10 +87,15 @@ try {
 
         $git = Get-Command "git" -ErrorAction SilentlyContinue
         if ($git) {
-            Write-Host "raindrops: cloning $RepoUrl..."
-            & $git.Source clone --depth 1 $RepoUrl $repoDir 2>$null | Out-Null
+            Write-Host "raindrops: fetching repo..."
+            & $git.Source clone --depth 1 --filter=blob:none --sparse $RepoUrl $repoDir 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+                & $git.Source -C $repoDir sparse-checkout set --no-cone "/*" "!/assets" 2>$null | Out-Null
+            }
             if ($LASTEXITCODE -ne 0) {
-                throw "Failed to clone $RepoUrl"
+                Remove-Item -Path $repoDir -Recurse -Force -ErrorAction SilentlyContinue
+                & $git.Source clone --depth 1 $RepoUrl $repoDir 2>$null | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "Failed to clone $RepoUrl" }
             }
         } else {
             Write-Host "raindrops: downloading archive from $ZipUrl..."
@@ -75,28 +103,8 @@ try {
             Invoke-WebRequest -Uri $ZipUrl -OutFile $zipPath -UseBasicParsing
             Expand-Archive -Path $zipPath -DestinationPath $tmpRoot -Force
             $extracted = Get-ChildItem -Path $tmpRoot -Directory | Where-Object { $_.Name -like "raindrops-*" } | Select-Object -First 1
-            if (-not $extracted) {
-                throw "Could not locate extracted raindrops folder."
-            }
+            if (-not $extracted) { throw "Could not locate extracted raindrops folder." }
             $repoDir = $extracted.FullName
-        }
-    }
-
-    $wantTui = $true
-    $skipNext = $false
-    foreach ($a in $InstallerArgs) {
-        if ($skipNext) {
-            $skipNext = $false
-            continue
-        }
-        if ($a -in @("--no-tui", "-h", "--help", "-l", "--list")) {
-            $wantTui = $false
-        } elseif ($a -in @("-t", "--theme", "-f", "--font")) {
-            $skipNext = $true
-        } elseif ($a -like "--theme=*" -or $a -like "--font=*" -or $a -in @("-n", "--dry-run", "--install-packages")) {
-            continue
-        } elseif (-not $a.StartsWith("-")) {
-            $wantTui = $false
         }
     }
 
@@ -104,23 +112,33 @@ try {
     $runPrefix = @($py.Prefix)
 
     if ($wantTui) {
+        $cachedDeps = Join-Path $CacheRoot "deps"
         & $py.Exe @($py.Prefix + @("-c", "import textual")) 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            # already installed in system Python
+        } elseif ($useCache -and (Test-Path $cachedDeps)) {
+            $env:PYTHONPATH = if ($env:PYTHONPATH) { "$cachedDeps;$($env:PYTHONPATH)" } else { $cachedDeps }
+            & $py.Exe @($py.Prefix + @("-c", "import textual")) 2>$null
+        }
         if ($LASTEXITCODE -ne 0) {
-            if (-not $tmpRoot) {
-                $tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("raindrops-" + [System.Guid]::NewGuid().ToString("N"))
-                New-Item -ItemType Directory -Path $tmpRoot -Force | Out-Null
+            if ($useCache) {
+                New-Item -ItemType Directory -Path $CacheRoot -Force | Out-Null
+                $depsDir = $cachedDeps
+                Write-Host "raindrops: setting up TUI deps (cached at $CacheRoot; run --cleanup to remove)..."
+            } else {
+                if (-not $tmpRoot) {
+                    $tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("raindrops-" + [System.Guid]::NewGuid().ToString("N"))
+                    New-Item -ItemType Directory -Path $tmpRoot -Force | Out-Null
+                }
+                $depsDir = Join-Path $tmpRoot "deps"
+                Write-Host "raindrops: setting up temporary TUI deps..."
             }
-            $venvDir = Join-Path $tmpRoot "venv"
-            Write-Host "raindrops: setting up temporary TUI environment..."
             try {
-                & $py.Exe @($py.Prefix + @("-m", "venv", $venvDir)) 2>$null | Out-Null
-                $venvPy = Join-Path $venvDir "Scripts\python.exe"
-                if (Test-Path $venvPy) {
-                    & $venvPy -m pip install --quiet --disable-pip-version-check textual 2>$null | Out-Null
-                    if ($LASTEXITCODE -eq 0) {
-                        $runExe = $venvPy
-                        $runPrefix = @()
-                    }
+                & $py.Exe @($py.Prefix + @("-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--no-compile", "--only-binary=:all:", "--target", $depsDir, "textual")) 2>$null | Out-Null
+                if ($LASTEXITCODE -eq 0) {
+                    $env:PYTHONPATH = if ($env:PYTHONPATH) { "$depsDir;$($env:PYTHONPATH)" } else { $depsDir }
+                } else {
+                    Write-Warning "raindrops: Textual unavailable, falling back to plain-text prompts."
                 }
             } catch {
                 Write-Warning "raindrops: Textual unavailable, falling back to plain-text prompts."

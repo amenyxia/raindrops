@@ -1,7 +1,9 @@
-"""Textual TUI for raindrops (animated rain background, theme/font pickers, options)."""
+"""Textual TUI for raindrops (rain background, theme/font pickers, live install logs)."""
 import random
+import subprocess
 import sys
 import textwrap
+import threading
 
 from lib import context, fonts, packages, themes
 
@@ -18,6 +20,8 @@ try:
 except ImportError:
     HAVE_TEXTUAL = False
 
+SPINNER_FRAMES = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
+
 
 def is_tty():
     try:
@@ -29,7 +33,7 @@ def is_tty():
 if HAVE_TEXTUAL:
 
     class RainBackground(Widget):
-        """Animated 3-layer rain background."""
+        """Animated 3-layer rain background with precomputed row styles."""
 
         LAYERS = (
             ("╵", 0.16, 0.30, 0.45),
@@ -40,6 +44,7 @@ if HAVE_TEXTUAL:
         def __init__(self):
             super().__init__()
             self._drops = []
+            self._style_lut = []
             self._timer = None
 
         def on_mount(self):
@@ -50,9 +55,29 @@ if HAVE_TEXTUAL:
         def _sync_width(self):
             self.styles.width = self.app.size.width
 
+        def _build_style_lut(self, h):
+            bg_r, bg_g, bg_b = 0x0B, 0x10, 0x20
+            top_r, top_g, top_b = 0x67, 0xE8, 0xF9
+            bot_r, bot_g, bot_b = 0x3B, 0x82, 0xF6
+            lut = []
+            for y in range(h):
+                t = y / max(h - 1, 1)
+                base_r = top_r + (bot_r - top_r) * t
+                base_g = top_g + (bot_g - top_g) * t
+                base_b = top_b + (bot_b - top_b) * t
+                row_styles = {}
+                for _, _, _, a in self.LAYERS:
+                    r = int(bg_r + (base_r - bg_r) * a)
+                    g = int(bg_g + (base_g - bg_g) * a)
+                    b = int(bg_b + (base_b - bg_b) * a)
+                    row_styles[a] = Style(color=Color.from_rgb(r, g, b))
+                lut.append(row_styles)
+            self._style_lut = lut
+
         def _init_drops(self):
             w = self.size.width or self.app.size.width or 80
             h = self.size.height or self.app.size.height or 24
+            self._build_style_lut(h)
             count = max(20, int(w * 0.6))
             self._drops = [
                 {
@@ -83,9 +108,8 @@ if HAVE_TEXTUAL:
         def render(self):
             w = self.size.width or 80
             h = self.size.height or 24
-            bg_r, bg_g, bg_b = 0x0B, 0x10, 0x20
-            top_r, top_g, top_b = 0x67, 0xE8, 0xF9
-            bot_r, bot_g, bot_b = 0x3B, 0x82, 0xF6
+            if len(self._style_lut) != h:
+                self._build_style_lut(h)
 
             by_row = {}
             for d in self._drops:
@@ -104,20 +128,13 @@ if HAVE_TEXTUAL:
                 if not row:
                     text.append(" " * w)
                     continue
-                t = y / max(h - 1, 1)
-                base_r = top_r + (bot_r - top_r) * t
-                base_g = top_g + (bot_g - top_g) * t
-                base_b = top_b + (bot_b - top_b) * t
+                row_styles = self._style_lut[y]
                 col = 0
                 for x in sorted(row):
                     if x > col:
                         text.append(" " * (x - col))
                     d = row[x]
-                    a = d["a"]
-                    r = int(bg_r + (base_r - bg_r) * a)
-                    g = int(bg_g + (base_g - bg_g) * a)
-                    b = int(bg_b + (base_b - bg_b) * a)
-                    text.append(d["ch"], style=Style(color=Color.from_rgb(r, g, b)))
+                    text.append(d["ch"], style=row_styles[d["a"]])
                     col = x + 1
                 if col < w:
                     text.append(" " * (w - col))
@@ -166,7 +183,7 @@ if HAVE_TEXTUAL:
             super().__init__()
             self.ctx = ctx
             self.tools = [m for m in tools if ctx.is_supported(m)]
-            self.view = "tools"
+            self.view = "tools"  # "tools" | <tool_name> | "installing" | "done"
             self.theme_idx = next(
                 (i for i, t in enumerate(themes.THEMES) if t["id"] == ctx.theme["id"]),
                 0,
@@ -191,7 +208,10 @@ if HAVE_TEXTUAL:
             self.missing_pkgs = []
             self.missing_pkg_cmds = []
             self.missing_pkg_display = ""
-            self.run_pkg_install = False
+            self._busy_label = ""
+            self._spinner_idx = 0
+            self._spinner_timer = None
+            self._chosen_tools = []
             self._row_line_offsets = {}
             self._header = None
             self._menu = None
@@ -280,7 +300,7 @@ if HAVE_TEXTUAL:
         def _current_rows(self):
             if self.view == "tools":
                 return self._tool_rows()
-            if self.view == "done":
+            if self.view in ("installing", "done"):
                 return []
             mod = next((m for m in self.tools if m.NAME == self.view), None)
             return self._config_rows(mod) if mod else []
@@ -379,13 +399,10 @@ if HAVE_TEXTUAL:
             bot = f"  [{border} on {tbg}]╰{'─' * card_w}╯[/]"
             return [top, prompt_row, ff_top, ff_os, ff_colors, ff_bot, bot]
 
-        def _render_done(self, ui, t, os_label, dry_badge, maxw):
-            self._header.update(
-                f"[bold {ui['highlight']}]raindrops[/] [{ui['secondary']}]· install summary[/]  "
-                f"[{ui['accent']} on {ui['ss_lang']}] {os_label} · {t['name']} [/]{dry_badge}"
-            )
+        def _format_log_lines(self, ui, maxw):
             body_lines = []
-            for line in self.ctx.logs:
+            # Keep last 200 log entries so huge pacman/apt output stays fast
+            for line in self.ctx.logs[-200:]:
                 if not line:
                     body_lines.append("")
                     continue
@@ -395,12 +412,32 @@ if HAVE_TEXTUAL:
                         body_lines.append(f"[{ui['success']}]{safe}[/]")
                     elif "↺" in line:
                         body_lines.append(f"[{ui['secondary']}]{safe}[/]")
-                    elif "!" in line or "skip" in line.lower():
+                    elif line.startswith("! ") or "!" in line[:4]:
                         body_lines.append(f"[{ui['warn']}]{safe}[/]")
-                    else:
+                    elif line.startswith("$ "):
+                        body_lines.append(f"[bold {ui['highlight']}]{safe}[/]")
+                    elif line.startswith("-- "):
                         body_lines.append(f"[bold {ui['accent']}]{safe}[/]")
+                    else:
+                        body_lines.append(f"[{ui['text']}]{safe}[/]")
+            return body_lines
 
-            if self.missing_pkgs:
+        def _render_log_view(self, ui, t, os_label, dry_badge, maxw):
+            if self.view == "installing":
+                spin = SPINNER_FRAMES[self._spinner_idx % len(SPINNER_FRAMES)]
+                self._header.update(
+                    f"[bold {ui['highlight']}]{spin} {self._busy_label}[/]  "
+                    f"[{ui['accent']} on {ui['ss_lang']}] {os_label} · {t['name']} [/]{dry_badge}"
+                )
+            else:
+                self._header.update(
+                    f"[bold {ui['highlight']}]raindrops[/] [{ui['secondary']}]· install summary[/]  "
+                    f"[{ui['accent']} on {ui['ss_lang']}] {os_label} · {t['name']} [/]{dry_badge}"
+                )
+
+            body_lines = self._format_log_lines(ui, maxw)
+
+            if self.view == "done" and self.missing_pkgs:
                 body_lines.append(f"[bold {ui['warn']}]-- missing programs --[/]")
                 for chunk in self._wrap(f"Not found on PATH: {', '.join(self.missing_pkgs)}", maxw - 2):
                     body_lines.append(f"  [{ui['warn']}]{self._escape(chunk)}[/]")
@@ -409,11 +446,15 @@ if HAVE_TEXTUAL:
                         prefix = "  $ " if wi == 0 else "    "
                         body_lines.append(f"[{ui['highlight']}]{prefix}{self._escape(chunk)}[/]")
 
-            self._menu.update("\n".join(body_lines) or f"[{ui['secondary']}]Nothing to do.[/]")
-            if self.missing_pkg_cmds and not self.ctx.dry_run:
-                self._hint.update("p  install missing packages     Enter / Esc / q  exit")
+            self._menu.update("\n".join(body_lines) or f"[{ui['secondary']}]Working...[/]")
+
+            if self.view == "installing":
+                self._hint.update("running... please wait")
+                self.screen.scroll_end(animate=False)
+            elif self.missing_pkg_cmds and not self.ctx.dry_run:
+                self._hint.update("p  install missing packages     ↑↓ scroll     Enter / Esc / q  exit")
             else:
-                self._hint.update("Enter / Esc / q  exit")
+                self._hint.update("↑↓ scroll     Enter / Esc / q  exit")
 
         def _render(self):
             if self._menu is None:
@@ -424,8 +465,8 @@ if HAVE_TEXTUAL:
             dry_badge = f"  [bold {ui['error']}]DRY-RUN[/]" if self.ctx.dry_run else ""
             maxw = self._inner_width()
 
-            if self.view == "done":
-                self._render_done(ui, t, os_label, dry_badge, maxw)
+            if self.view in ("installing", "done"):
+                self._render_log_view(ui, t, os_label, dry_badge, maxw)
                 return
 
             rows = self._current_rows()
@@ -600,17 +641,25 @@ if HAVE_TEXTUAL:
             target = max(0, min(cursor_line - view_h // 2, max_scroll))
             screen.scroll_to(y=target, immediate=True)
 
-        def _run_selected_installs(self):
-            self.ctx.theme = self.theme_cfg
-            self.ctx.font = self.font_cfg
-            self.ctx.buffered = True
-            self.ctx.clear_logs()
-            chosen = [m for m in self.tools if m.NAME in self.selected]
-            for mod in chosen:
-                self.ctx.log(f"-- {mod.NAME} --")
-                mod.install(self.ctx, self.opts.get(mod.NAME))
-                self.ctx.log("")
-            pkg_keys = packages.resolve_packages_for_selection(chosen, self.opts)
+        # ---- live background workers ----
+        def _start_spinner(self, label):
+            self._busy_label = label
+            self._spinner_idx = 0
+            if self._spinner_timer is None:
+                self._spinner_timer = self.set_interval(0.1, self._tick_spinner)
+
+        def _stop_spinner(self):
+            if self._spinner_timer is not None:
+                self._spinner_timer.stop()
+                self._spinner_timer = None
+
+        def _tick_spinner(self):
+            if self.view == "installing":
+                self._spinner_idx += 1
+                self._render()
+
+        def _refresh_missing_packages(self):
+            pkg_keys = packages.resolve_packages_for_selection(self._chosen_tools, self.opts)
             self.missing_pkgs = packages.find_missing(pkg_keys)
             _, self.missing_pkg_cmds, self.missing_pkg_display = packages.build_install_commands(
                 self.missing_pkgs,
@@ -618,17 +667,93 @@ if HAVE_TEXTUAL:
                 distro=self.ctx.distro,
                 distro_like=self.ctx.distro_like,
             )
-            self.installed = not self.ctx.dry_run
+
+        def _finish_worker(self, mark_installed=True):
+            self._stop_spinner()
+            self.ctx.on_log = None
+            self._refresh_missing_packages()
+            if mark_installed:
+                self.installed = not self.ctx.dry_run
             self.view = "done"
             self.cursor = 0
             self._render()
+            self.screen.scroll_end(animate=False)
+
+        def _run_selected_installs(self):
+            self.ctx.theme = self.theme_cfg
+            self.ctx.font = self.font_cfg
+            self.ctx.buffered = True
+            self.ctx.clear_logs()
+            self._chosen_tools = [m for m in self.tools if m.NAME in self.selected]
+            self.view = "installing"
+            self._start_spinner("Installing configs...")
+            self._render()
+
+            def on_log(_msg):
+                self.call_from_thread(self._render)
+
+            self.ctx.on_log = on_log
+
+            def worker():
+                try:
+                    for mod in self._chosen_tools:
+                        self.ctx.log(f"-- {mod.NAME} --")
+                        mod.install(self.ctx, self.opts.get(mod.NAME))
+                        self.ctx.log("")
+                except Exception as exc:
+                    self.ctx.log(f"! error during install: {exc}")
+                finally:
+                    self.call_from_thread(self._finish_worker, True)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def _run_package_installs(self):
+            cmds = list(self.missing_pkg_cmds)
+            if not cmds:
+                return
+
+            # Briefly suspend TUI only if sudo needs an interactive password prompt
+            if packages.needs_sudo_prompt(cmds):
+                with self.suspend():
+                    print("raindrops: sudo password required to install missing packages:")
+                    res = subprocess.run(["sudo", "-v"])
+                if res.returncode != 0:
+                    self.ctx.log("! sudo authentication cancelled.")
+                    self._render()
+                    return
+
+            self.view = "installing"
+            self._start_spinner("Installing missing packages...")
+            self.ctx.log("-- packages --")
+            self._render()
+
+            def on_line(text):
+                self.ctx.logs.append(text)
+                self.call_from_thread(self._render)
+
+            def worker():
+                try:
+                    packages.stream_install_commands(cmds, on_line)
+                    self.ctx.logs.append("")
+                except Exception as exc:
+                    on_line(f"! package install failed: {exc}")
+                finally:
+                    self.call_from_thread(self._finish_worker, False)
+
+            threading.Thread(target=worker, daemon=True).start()
 
         def on_key(self, event):
             k = event.key
+            if self.view == "installing":
+                return
+
             if self.view == "done":
                 if k == "p" and self.missing_pkg_cmds and not self.ctx.dry_run:
-                    self.run_pkg_install = True
-                    self.exit()
+                    self._run_package_installs()
+                elif k in ("up", "k"):
+                    self.screen.scroll_up(animate=False)
+                elif k in ("down", "j"):
+                    self.screen.scroll_down(animate=False)
                 elif k in ("enter", "escape", "q", "space"):
                     self.exit()
                 return
@@ -725,9 +850,6 @@ if HAVE_TEXTUAL:
 def run_textual(ctx, tools):
     app = RaindropsApp(ctx, tools)
     app.run()
-    if app.run_pkg_install and app.missing_pkg_cmds:
-        print("\nInstalling missing package(s)...")
-        packages.run_install_commands(app.missing_pkg_cmds)
     if app.installed:
         print("\ndone. Open a new shell to apply.")
     elif ctx.dry_run and ctx.logs:

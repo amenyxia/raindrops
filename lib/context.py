@@ -70,6 +70,7 @@ class Ctx:
         self.font = fonts.get_font(font_id)
         self._backup_ts = time.strftime("%Y%m%d_%H%M%S")
         self.logs = []
+        self.on_log = None
 
     def set_theme(self, theme_id):
         self.theme = themes.get_theme(theme_id)
@@ -79,6 +80,8 @@ class Ctx:
 
     def log(self, msg):
         self.logs.append(msg)
+        if self.on_log is not None:
+            self.on_log(msg)
         if not self.buffered:
             print(msg)
 
