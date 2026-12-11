@@ -29,7 +29,7 @@ function fish_greeting -d "show fastfetch greeting (kitty image, ascii pack, or 
             if string match -q '*.txt' -- "$pick"
                 fastfetch -c "$cfg" --logo-type file --logo "$pick"
             else
-                fastfetch -c "$cfg" --logo-type kitty --logo "$pick"
+                fastfetch -c "$cfg" --logo-type kitty-direct --logo "$pick"
             end
             return
         end

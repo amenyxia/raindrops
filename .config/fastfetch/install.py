@@ -332,7 +332,7 @@ def _configure(cfg, is_kitty, distro, logo, colors, modules, style, theme=None, 
         }
     elif logo in ("os-png", "fixed") and is_kitty and png_available:
         logo_cfg = {
-            "type": "kitty",
+            "type": "kitty-direct",
             "source": f"~/.config/fastfetch/logos/{distro}.png",
             "width": 36,
             "padding": {"top": 0, "left": 0, "right": 3},
