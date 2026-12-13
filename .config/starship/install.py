@@ -7,7 +7,8 @@ DESCRIPTION = "Starship prompt (default / minimal / mobile profiles + optional s
 PLATFORMS = {"linux", "macos", "android", "windows"}
 
 WIRE_LABELS = {
-    "none": "none (write starship.toml only; shell module handles init)",
+    "auto": "auto (let the shell section handle starship init)",
+    "none": "none (write starship.toml only, no shell hook)",
     "fish": "fish (append starship init to ~/.config/fish/config.fish)",
     "zsh": "zsh (append starship init to ~/.zshrc)",
     "bash": "bash (append starship init to ~/.bashrc)",
@@ -18,9 +19,9 @@ WIRE_LABELS = {
 
 def get_options(ctx, current_opts=None):
     wire_choices = (
-        ["none", "powershell", "nushell"]
+        ["auto", "powershell", "nushell", "none"]
         if ctx.os == "windows"
-        else ["none", "fish", "zsh", "bash", "nushell"]
+        else ["auto", "fish", "zsh", "bash", "nushell", "none"]
     )
     return [
         {
@@ -39,10 +40,10 @@ def get_options(ctx, current_opts=None):
         {
             "key": "wire_shell",
             "label": "Shell integration",
-            "help": "Optional standalone shell hook (leave 'none' if you also install the shell section)",
+            "help": "auto lets the shell section handle init; pick a shell for standalone wiring, or none to skip",
             "choices": wire_choices,
             "labels": {c: WIRE_LABELS[c] for c in wire_choices},
-            "default": "none",
+            "default": "auto",
         },
     ]
 
@@ -164,7 +165,7 @@ def install(ctx, options=None):
     options = options or {}
     default_prof = "mobile" if ctx.os == "android" else "default"
     profile = options.get("profile", default_prof)
-    wire_shell = options.get("wire_shell", "none")
+    wire_shell = options.get("wire_shell", "auto")
 
     src = os.path.join(ctx.repo, ".config", "starship", "starship.toml")
     dest = os.path.join(ctx.config_dir, "starship.toml")
