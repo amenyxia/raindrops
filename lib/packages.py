@@ -255,6 +255,16 @@ PACKAGE_SPECS = {
         "guix": "foot", "urpmi": "foot",
         "freebsd-pkg": "foot",
     },
+    "imagemagick": {
+        "bins": ("magick", "convert"),
+        "pacman": "imagemagick", "apt-get": "imagemagick",
+        "dnf": "ImageMagick", "rpm-ostree": "ImageMagick", "yum": "ImageMagick", "tdnf": "ImageMagick",
+        "zypper": "ImageMagick", "apk": "imagemagick", "xbps-install": "ImageMagick",
+        "emerge": "media-gfx/imagemagick", "eopkg": "imagemagick", "nix-env": "nixpkgs.imagemagick",
+        "guix": "imagemagick", "urpmi": "imagemagick",
+        "freebsd-pkg": "ImageMagick7", "pkg_add": "ImageMagick",
+        "brew": "imagemagick",
+    },
 }
 
 
@@ -308,11 +318,29 @@ def detect_manager(os_name, distro=None, distro_like=None):
     return None
 
 
+KITTY_PROTOCOL_TERMINALS = {"kitty", "ghostty", "wezterm"}
+
+
+def _in_kitty_or_ssh():
+    return bool(
+        os.environ.get("TERM") == "xterm-kitty"
+        or os.environ.get("KITTY_WINDOW_ID")
+        or os.environ.get("GHOSTTY_RESOURCES_DIR")
+        or os.environ.get("WEZTERM_EXECUTABLE")
+        or os.environ.get("SSH_CONNECTION")
+        or os.environ.get("SSH_TTY")
+    )
+
+
 def resolve_packages_for_selection(selected_tools, opts_by_tool):
     keys = []
+    want_image_logo = False
+    has_kitty_term = False
     for mod in selected_tools:
         if mod.NAME == "terminal":
             emu = (opts_by_tool.get("terminal") or {}).get("emulator")
+            if emu in KITTY_PROTOCOL_TERMINALS:
+                has_kitty_term = True
             if emu in PACKAGE_SPECS and emu not in keys:
                 keys.append(emu)
         elif mod.NAME == "shell":
@@ -321,6 +349,14 @@ def resolve_packages_for_selection(selected_tools, opts_by_tool):
                 keys.append(sh)
         elif mod.NAME in PACKAGE_SPECS and mod.NAME not in keys:
             keys.append(mod.NAME)
+        if mod.NAME == "fastfetch":
+            logo = (opts_by_tool.get("fastfetch") or {}).get("logo", "os-png")
+            if logo in ("os-png", "custom", "fixed"):
+                want_image_logo = True
+
+    if want_image_logo and (has_kitty_term or _in_kitty_or_ssh()):
+        if "imagemagick" not in keys:
+            keys.append("imagemagick")
     return keys
 
 
@@ -334,11 +370,16 @@ def _bin_exists(bin_name):
     return False
 
 
+def _spec_installed(spec):
+    bins = spec.get("bins") or ((spec["bin"],) if "bin" in spec else ())
+    return any(_bin_exists(b) for b in bins)
+
+
 def find_missing(pkg_keys):
     missing = []
     for key in pkg_keys:
         spec = PACKAGE_SPECS.get(key)
-        if spec and not _bin_exists(spec["bin"]):
+        if spec and not _spec_installed(spec):
             missing.append(key)
     return missing
 
@@ -635,7 +676,7 @@ def _fallback_install_remaining(missing_keys, os_name, distro, distro_like, on_l
     all_ok = True
     for key in missing_keys:
         spec = PACKAGE_SPECS.get(key)
-        if spec and _bin_exists(spec["bin"]):
+        if spec and _spec_installed(spec):
             continue
         mgr, single_cmds, _ = build_install_commands([key], os_name, distro=distro, distro_like=distro_like)
         installed = False
