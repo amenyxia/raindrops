@@ -1,73 +1,188 @@
 """Missing-binary checks and package manager commands by base distro."""
+import os
 import shlex
 import shutil
 import subprocess
 
+# Base distro (and common derivative IDs) -> preferred package managers in order.
 BASE_DISTRO_MANAGERS = {
-    "arch": "pacman",
-    "archlinux": "pacman",
-    "archarm": "pacman",
-    "debian": "apt-get",
-    "ubuntu": "apt-get",
-    "fedora": "dnf",
-    "rhel": "dnf",
-    "centos": "dnf",
-    "suse": "zypper",
-    "opensuse": "zypper",
-    "alpine": "apk",
-    "void": "xbps-install",
+    # Arch family
+    "arch": ("pacman",),
+    "archlinux": ("pacman",),
+    "archarm": ("pacman",),
+    "cachyos": ("pacman",),
+    "manjaro": ("pacman",),
+    "endeavouros": ("pacman",),
+    "garuda": ("pacman",),
+    "artix": ("pacman",),
+    "steamos": ("pacman",),
+    "arcolinux": ("pacman",),
+    "blackarch": ("pacman",),
+    # Debian / Ubuntu family
+    "debian": ("apt-get",),
+    "ubuntu": ("apt-get",),
+    "linuxmint": ("apt-get",),
+    "pop": ("apt-get",),
+    "elementary": ("apt-get",),
+    "zorin": ("apt-get",),
+    "kali": ("apt-get",),
+    "raspbian": ("apt-get",),
+    "mx": ("apt-get",),
+    "parrot": ("apt-get",),
+    "armbian": ("apt-get",),
+    "dietpi": ("apt-get",),
+    "devuan": ("apt-get",),
+    "deepin": ("apt-get",),
+    "peppermint": ("apt-get",),
+    "kubuntu": ("apt-get",),
+    "lubuntu": ("apt-get",),
+    "xubuntu": ("apt-get",),
+    "neon": ("apt-get",),
+    "antix": ("apt-get",),
+    "tails": ("apt-get",),
+    # Red Hat / Fedora family (dnf preferred, yum fallback for older/minimal RHEL & Alma/Rocky/CentOS)
+    "fedora": ("dnf", "yum"),
+    "nobara": ("dnf", "yum"),
+    "bazzite": ("dnf", "yum"),
+    "rhel": ("dnf", "yum"),
+    "almalinux": ("dnf", "yum"),
+    "rocky": ("dnf", "yum"),
+    "centos": ("dnf", "yum"),
+    "ol": ("dnf", "yum"),
+    "amzn": ("dnf", "yum"),
+    "cloudlinux": ("dnf", "yum"),
+    "eurolinux": ("dnf", "yum"),
+    "scientific": ("dnf", "yum"),
+    "azurelinux": ("tdnf", "dnf", "yum"),
+    "mariner": ("tdnf", "dnf", "yum"),
+    "photon": ("tdnf",),
+    # SUSE family
+    "suse": ("zypper",),
+    "opensuse": ("zypper",),
+    "opensuse-tumbleweed": ("zypper",),
+    "opensuse-leap": ("zypper",),
+    "opensuse-microos": ("zypper",),
+    "sles": ("zypper",),
+    "sled": ("zypper",),
+    # Alpine / apk family
+    "alpine": ("apk",),
+    "postmarketos": ("apk",),
+    "chimera": ("apk",),
+    # Independent Linux distros
+    "void": ("xbps-install",),
+    "gentoo": ("emerge",),
+    "funtoo": ("emerge",),
+    "calculate": ("emerge",),
+    "solus": ("eopkg",),
+    "nixos": ("nix-env",),
+    "guix": ("guix",),
+    "mageia": ("dnf", "urpmi"),
+    "openmandriva": ("dnf", "urpmi"),
+    "clear-linux-os": ("swupd",),
+    "clearlinux": ("swupd",),
 }
+
+FALLBACK_MANAGERS = (
+    "pacman", "apt-get", "dnf", "yum", "tdnf", "zypper",
+    "apk", "xbps-install", "emerge", "eopkg", "nix-env",
+    "guix", "urpmi", "swupd", "brew",
+)
 
 PACKAGE_SPECS = {
     "btop": {
         "bin": "btop",
-        "pacman": "btop", "apt-get": "btop", "dnf": "btop", "zypper": "btop",
-        "apk": "btop", "xbps-install": "btop", "brew": "btop", "pkg": "btop",
+        "pacman": "btop", "apt-get": "btop", "dnf": "btop", "yum": "btop", "tdnf": "btop",
+        "zypper": "btop", "apk": "btop", "xbps-install": "btop",
+        "emerge": "sys-process/btop", "eopkg": "btop", "nix-env": "nixpkgs.btop",
+        "guix": "btop", "urpmi": "btop", "swupd": "sysadmin-basic",
+        "brew": "btop", "pkg": "btop",
     },
     "fastfetch": {
         "bin": "fastfetch",
-        "pacman": "fastfetch", "apt-get": "fastfetch", "dnf": "fastfetch", "zypper": "fastfetch",
-        "apk": "fastfetch", "xbps-install": "fastfetch", "brew": "fastfetch", "pkg": "fastfetch",
-        "winget": "Fastfetch-cli.Fastfetch",
+        "pacman": "fastfetch", "apt-get": "fastfetch", "dnf": "fastfetch", "yum": "fastfetch", "tdnf": "fastfetch",
+        "zypper": "fastfetch", "apk": "fastfetch", "xbps-install": "fastfetch",
+        "emerge": "app-misc/fastfetch", "eopkg": "fastfetch", "nix-env": "nixpkgs.fastfetch",
+        "guix": "fastfetch", "urpmi": "fastfetch",
+        "brew": "fastfetch", "pkg": "fastfetch", "winget": "Fastfetch-cli.Fastfetch",
     },
     "fish": {
         "bin": "fish",
-        "pacman": "fish", "apt-get": "fish", "dnf": "fish", "zypper": "fish",
-        "apk": "fish", "xbps-install": "fish-shell", "brew": "fish", "pkg": "fish",
+        "pacman": "fish", "apt-get": "fish", "dnf": "fish", "yum": "fish", "tdnf": "fish",
+        "zypper": "fish", "apk": "fish", "xbps-install": "fish-shell",
+        "emerge": "app-shells/fish", "eopkg": "fish", "nix-env": "nixpkgs.fish",
+        "guix": "fish", "urpmi": "fish", "swupd": "shells",
+        "brew": "fish", "pkg": "fish",
     },
     "starship": {
         "bin": "starship",
-        "pacman": "starship", "apt-get": "starship", "dnf": "starship", "zypper": "starship",
-        "apk": "starship", "xbps-install": "starship", "brew": "starship", "pkg": "starship",
-        "winget": "Starship.Starship",
+        "pacman": "starship", "apt-get": "starship", "dnf": "starship", "yum": "starship",
+        "zypper": "starship", "apk": "starship", "xbps-install": "starship",
+        "emerge": "app-shells/starship", "eopkg": "starship", "nix-env": "nixpkgs.starship",
+        "guix": "starship", "urpmi": "starship",
+        "brew": "starship", "pkg": "starship", "winget": "Starship.Starship",
     },
     "kitty": {
         "bin": "kitty",
-        "pacman": "kitty", "apt-get": "kitty", "dnf": "kitty", "zypper": "kitty",
-        "apk": "kitty", "xbps-install": "kitty", "brew_cask": "kitty",
+        "pacman": "kitty", "apt-get": "kitty", "dnf": "kitty", "yum": "kitty",
+        "zypper": "kitty", "apk": "kitty", "xbps-install": "kitty",
+        "emerge": "x11-terms/kitty", "eopkg": "kitty", "nix-env": "nixpkgs.kitty",
+        "guix": "kitty", "urpmi": "kitty",
+        "brew_cask": "kitty",
     },
     "alacritty": {
         "bin": "alacritty",
-        "pacman": "alacritty", "apt-get": "alacritty", "dnf": "alacritty", "zypper": "alacritty",
-        "apk": "alacritty", "xbps-install": "alacritty", "brew_cask": "alacritty",
-        "winget": "Alacritty.Alacritty",
+        "pacman": "alacritty", "apt-get": "alacritty", "dnf": "alacritty", "yum": "alacritty",
+        "zypper": "alacritty", "apk": "alacritty", "xbps-install": "alacritty",
+        "emerge": "x11-terms/alacritty", "eopkg": "alacritty", "nix-env": "nixpkgs.alacritty",
+        "guix": "alacritty", "urpmi": "alacritty",
+        "brew_cask": "alacritty", "winget": "Alacritty.Alacritty",
     },
     "ghostty": {
         "bin": "ghostty",
-        "pacman": "ghostty", "dnf": "ghostty", "zypper": "ghostty",
-        "apk": "ghostty", "xbps-install": "ghostty", "brew_cask": "ghostty",
+        "pacman": "ghostty", "dnf": "ghostty", "yum": "ghostty",
+        "zypper": "ghostty", "apk": "ghostty", "xbps-install": "ghostty",
+        "emerge": "x11-terms/ghostty", "eopkg": "ghostty", "nix-env": "nixpkgs.ghostty",
+        "brew_cask": "ghostty",
     },
     "wezterm": {
         "bin": "wezterm",
-        "pacman": "wezterm", "dnf": "wezterm", "zypper": "wezterm",
-        "xbps-install": "wezterm", "brew_cask": "wezterm", "winget": "wez.wezterm",
+        "pacman": "wezterm", "dnf": "wezterm", "yum": "wezterm",
+        "zypper": "wezterm", "xbps-install": "wezterm",
+        "emerge": "x11-terms/wezterm", "eopkg": "wezterm", "nix-env": "nixpkgs.wezterm",
+        "brew_cask": "wezterm", "winget": "wez.wezterm",
     },
     "foot": {
         "bin": "foot",
-        "pacman": "foot", "apt-get": "foot", "dnf": "foot", "zypper": "foot",
-        "apk": "foot", "xbps-install": "foot",
+        "pacman": "foot", "apt-get": "foot", "dnf": "foot", "yum": "foot",
+        "zypper": "foot", "apk": "foot", "xbps-install": "foot",
+        "emerge": "gui-apps/foot", "eopkg": "foot", "nix-env": "nixpkgs.foot",
+        "guix": "foot", "urpmi": "foot",
     },
 }
+
+
+def _is_root():
+    return hasattr(os, "geteuid") and os.geteuid() == 0
+
+
+def _elevate(cmd):
+    """Prepend sudo or doas unless already running as root."""
+    if _is_root():
+        return list(cmd)
+    if shutil.which("sudo"):
+        return ["sudo", *cmd]
+    if shutil.which("doas"):
+        return ["doas", *cmd]
+    return ["sudo", *cmd]
+
+
+def _unique_pkgs(missing_keys, mgr):
+    seen = []
+    for k in missing_keys:
+        pkg = PACKAGE_SPECS[k].get(mgr)
+        if pkg and pkg not in seen:
+            seen.append(pkg)
+    return seen
 
 
 def detect_manager(os_name, distro=None, distro_like=None):
@@ -81,11 +196,11 @@ def detect_manager(os_name, distro=None, distro_like=None):
     for family in [distro, *(distro_like or [])]:
         if not family:
             continue
-        mgr = BASE_DISTRO_MANAGERS.get(family)
-        if mgr and shutil.which(mgr):
-            return mgr
+        for mgr in BASE_DISTRO_MANAGERS.get(family, ()):
+            if shutil.which(mgr):
+                return mgr
 
-    for mgr in ("pacman", "apt-get", "dnf", "zypper", "apk", "xbps-install", "brew"):
+    for mgr in FALLBACK_MANAGERS:
         if shutil.which(mgr):
             return mgr
     return None
@@ -122,37 +237,61 @@ def build_install_commands(missing_keys, os_name, distro=None, distro_like=None)
 
     cmds = []
     if mgr == "pacman":
-        pkgs = [PACKAGE_SPECS[k]["pacman"] for k in missing_keys if "pacman" in PACKAGE_SPECS[k]]
+        pkgs = _unique_pkgs(missing_keys, "pacman")
         if pkgs:
-            cmds.append(["sudo", "pacman", "-S", "--needed", *pkgs])
+            cmds.append(_elevate(["pacman", "-S", "--needed", *pkgs]))
     elif mgr == "apt-get":
-        pkgs = [PACKAGE_SPECS[k]["apt-get"] for k in missing_keys if "apt-get" in PACKAGE_SPECS[k]]
+        pkgs = _unique_pkgs(missing_keys, "apt-get")
         if pkgs:
-            cmds.append(["sudo", "apt-get", "update"])
-            cmds.append(["sudo", "apt-get", "install", "-y", *pkgs])
-    elif mgr == "dnf":
-        pkgs = [PACKAGE_SPECS[k]["dnf"] for k in missing_keys if "dnf" in PACKAGE_SPECS[k]]
+            cmds.append(_elevate(["apt-get", "update"]))
+            cmds.append(_elevate(["apt-get", "install", "-y", *pkgs]))
+    elif mgr in ("dnf", "yum", "tdnf"):
+        pkgs = _unique_pkgs(missing_keys, mgr)
         if pkgs:
-            cmds.append(["sudo", "dnf", "install", "-y", *pkgs])
+            cmds.append(_elevate([mgr, "install", "-y", *pkgs]))
     elif mgr == "zypper":
-        pkgs = [PACKAGE_SPECS[k]["zypper"] for k in missing_keys if "zypper" in PACKAGE_SPECS[k]]
+        pkgs = _unique_pkgs(missing_keys, "zypper")
         if pkgs:
-            cmds.append(["sudo", "zypper", "install", "-y", *pkgs])
+            cmds.append(_elevate(["zypper", "install", "-y", *pkgs]))
     elif mgr == "apk":
-        pkgs = [PACKAGE_SPECS[k]["apk"] for k in missing_keys if "apk" in PACKAGE_SPECS[k]]
+        pkgs = _unique_pkgs(missing_keys, "apk")
         if pkgs:
-            cmds.append(["sudo", "apk", "add", *pkgs])
+            cmds.append(_elevate(["apk", "add", *pkgs]))
     elif mgr == "xbps-install":
-        pkgs = [PACKAGE_SPECS[k]["xbps-install"] for k in missing_keys if "xbps-install" in PACKAGE_SPECS[k]]
+        pkgs = _unique_pkgs(missing_keys, "xbps-install")
         if pkgs:
-            cmds.append(["sudo", "xbps-install", "-Sy", *pkgs])
+            cmds.append(_elevate(["xbps-install", "-Sy", *pkgs]))
+    elif mgr == "emerge":
+        pkgs = _unique_pkgs(missing_keys, "emerge")
+        if pkgs:
+            cmds.append(_elevate(["emerge", "--ask=n", "--noreplace", *pkgs]))
+    elif mgr == "eopkg":
+        pkgs = _unique_pkgs(missing_keys, "eopkg")
+        if pkgs:
+            cmds.append(_elevate(["eopkg", "install", "-y", *pkgs]))
+    elif mgr == "urpmi":
+        pkgs = _unique_pkgs(missing_keys, "urpmi")
+        if pkgs:
+            cmds.append(_elevate(["urpmi", "--auto", *pkgs]))
+    elif mgr == "swupd":
+        pkgs = _unique_pkgs(missing_keys, "swupd")
+        if pkgs:
+            cmds.append(_elevate(["swupd", "bundle-add", *pkgs]))
+    elif mgr == "nix-env":
+        pkgs = _unique_pkgs(missing_keys, "nix-env")
+        if pkgs:
+            cmds.append(["nix-env", "-iA", *pkgs])
+    elif mgr == "guix":
+        pkgs = _unique_pkgs(missing_keys, "guix")
+        if pkgs:
+            cmds.append(["guix", "install", *pkgs])
     elif mgr == "pkg":
-        pkgs = [PACKAGE_SPECS[k]["pkg"] for k in missing_keys if "pkg" in PACKAGE_SPECS[k]]
+        pkgs = _unique_pkgs(missing_keys, "pkg")
         if pkgs:
             cmds.append(["pkg", "install", "-y", *pkgs])
     elif mgr == "brew":
-        formulae = [PACKAGE_SPECS[k]["brew"] for k in missing_keys if "brew" in PACKAGE_SPECS[k]]
-        casks = [PACKAGE_SPECS[k]["brew_cask"] for k in missing_keys if "brew_cask" in PACKAGE_SPECS[k]]
+        formulae = _unique_pkgs(missing_keys, "brew")
+        casks = _unique_pkgs(missing_keys, "brew_cask")
         if formulae:
             cmds.append(["brew", "install", *formulae])
         if casks:
@@ -171,8 +310,8 @@ def build_install_commands(missing_keys, os_name, distro=None, distro_like=None)
 
 
 def needs_sudo_prompt(cmds):
-    """Return True if any command uses sudo and sudo credentials are not currently cached."""
-    if not any(cmd and cmd[0] == "sudo" for cmd in cmds):
+    """Return True if any command uses sudo and credentials are not currently cached."""
+    if _is_root() or not any(cmd and cmd[0] == "sudo" for cmd in cmds):
         return False
     try:
         res = subprocess.run(["sudo", "-n", "true"], capture_output=True, timeout=3)
@@ -184,10 +323,9 @@ def needs_sudo_prompt(cmds):
 def stream_install_commands(cmds, on_line):
     """Run package commands and stream stdout/stderr lines via on_line(text)."""
     for cmd in cmds:
-        # Use --noconfirm for pacman when streaming non-interactively
         run_cmd = list(cmd)
-        if len(run_cmd) >= 2 and run_cmd[0] == "sudo" and run_cmd[1] == "pacman" and "--noconfirm" not in run_cmd:
-            run_cmd.insert(3, "--noconfirm")
+        if "pacman" in run_cmd[:2] and "--noconfirm" not in run_cmd:
+            run_cmd.insert(run_cmd.index("pacman") + 2, "--noconfirm")
         on_line(f"$ {' '.join(run_cmd)}")
         try:
             proc = subprocess.Popen(

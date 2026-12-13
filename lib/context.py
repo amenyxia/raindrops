@@ -35,18 +35,20 @@ def detect_distro(os_name=None):
 
     distro_id = "linux"
     id_like = []
-    try:
-        with open("/etc/os-release", encoding="utf-8") as f:
-            for line in f:
-                if line.startswith("ID="):
-                    val = line.split("=", 1)[1].strip().strip("\"'").lower()
-                    if val:
-                        distro_id = val
-                elif line.startswith("ID_LIKE="):
-                    val = line.split("=", 1)[1].strip().strip("\"'").lower()
-                    id_like = [tok for tok in val.split() if tok]
-    except OSError:
-        pass
+    for path in ("/etc/os-release", "/usr/lib/os-release"):
+        try:
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith("ID="):
+                        val = line.split("=", 1)[1].strip().strip("\"'").lower()
+                        if val:
+                            distro_id = val
+                    elif line.startswith("ID_LIKE="):
+                        val = line.split("=", 1)[1].strip().strip("\"'").lower()
+                        id_like = [tok for tok in val.split() if tok]
+            break
+        except OSError:
+            continue
     return distro_id, id_like
 
 

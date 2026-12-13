@@ -108,5 +108,5 @@ lib/
 - Remote repo clones (sparse checkout skipping `assets/`) and temporary TUI dependencies live in a temp folder and are deleted automatically on exit.
 - Pass `--cache` if you want to keep Textual cached in `~/.cache/raindrops` (`%LOCALAPPDATA%\raindrops` on Windows) across runs, and `--cleanup` to remove it later.
 - Existing config files are backed up under `~/.config/.raindrops-backups/<timestamp>/` before overwriting. Run `./install.sh --cleanup-backups` to clear saved backups.
-- System packages are not touched unless you press `p` on the summary screen or pass `--install-packages`.
+- System packages are not touched unless you press `p` on the summary screen or pass `--install-packages`. Supports `pacman`, `apt-get`, `dnf`, `yum`, `tdnf`, `zypper`, `apk`, `xbps-install`, `emerge`, `eopkg`, `nix-env`, `guix`, `urpmi`, `swupd`, `brew`, `pkg`, and `winget`.
 - Licensed under the [MIT License](LICENSE).
