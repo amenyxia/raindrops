@@ -451,7 +451,7 @@ if HAVE_TEXTUAL:
             if self.view == "installing":
                 self._hint.update("running... please wait")
                 self.screen.scroll_end(animate=False)
-            elif self.missing_pkg_cmds and not self.ctx.dry_run:
+            elif (self.missing_pkg_cmds or self.missing_pkg_display) and not self.ctx.dry_run:
                 self._hint.update("p  install missing packages     ↑↓ scroll     Enter / Esc / q  exit")
             else:
                 self._hint.update("↑↓ scroll     Enter / Esc / q  exit")
@@ -709,7 +709,8 @@ if HAVE_TEXTUAL:
 
         def _run_package_installs(self):
             cmds = list(self.missing_pkg_cmds)
-            if not cmds:
+            missing = list(self.missing_pkgs)
+            if not cmds and not self.missing_pkg_display:
                 return
 
             # Briefly suspend TUI only if sudo needs an interactive password prompt
@@ -733,7 +734,14 @@ if HAVE_TEXTUAL:
 
             def worker():
                 try:
-                    packages.stream_install_commands(cmds, on_line)
+                    packages.stream_install_commands(
+                        cmds,
+                        on_line,
+                        missing_keys=missing,
+                        os_name=self.ctx.os,
+                        distro=self.ctx.distro,
+                        distro_like=self.ctx.distro_like,
+                    )
                     self.ctx.logs.append("")
                 except Exception as exc:
                     on_line(f"! package install failed: {exc}")
@@ -748,7 +756,7 @@ if HAVE_TEXTUAL:
                 return
 
             if self.view == "done":
-                if k == "p" and self.missing_pkg_cmds and not self.ctx.dry_run:
+                if k == "p" and (self.missing_pkg_cmds or self.missing_pkg_display) and not self.ctx.dry_run:
                     self._run_package_installs()
                 elif k in ("up", "k"):
                     self.screen.scroll_up(animate=False)

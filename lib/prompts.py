@@ -151,5 +151,11 @@ def run_prompters(ctx, tools):
             if not ctx.dry_run:
                 ans = ask("Install missing package(s) now? [y/N]: ", "n").lower()
                 if ans in ("y", "yes"):
-                    packages.run_install_commands(cmds)
+                    packages.run_install_commands(
+                        cmds,
+                        missing_keys=missing,
+                        os_name=ctx.os,
+                        distro=ctx.distro,
+                        distro_like=ctx.distro_like,
+                    )
     return True

@@ -141,7 +141,13 @@ def _run_cli_targets(ctx, tools, targets, install_pkgs):
         if display:
             print(f"  install command: {display}")
             if install_pkgs and not ctx.dry_run:
-                packages.run_install_commands(cmds)
+                packages.run_install_commands(
+                    cmds,
+                    missing_keys=missing,
+                    os_name=ctx.os,
+                    distro=ctx.distro,
+                    distro_like=ctx.distro_like,
+                )
 
     print("\ndry-run complete (no files were modified)." if ctx.dry_run else "\ndone. Open a new shell to apply.")
     return 0

@@ -39,6 +39,9 @@ LABELS = {
 }
 
 DASHBOARD_PNG = "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@main/png/{name}.png"
+OS_LOGOS_PNG = "https://cdn.jsdelivr.net/gh/egoistdeveloper/operating-system-logos@master/src/128x128/{code}.png"
+GRUB_PNG = "https://cdn.jsdelivr.net/gh/vinceliuice/grub2-themes@master/assets/assets-color/icons-4k/{name}.png"
+
 DISTRO_LOGO_URLS = {
     # Arch family
     "cachyos": DASHBOARD_PNG.format(name="cachyos-linux"),
@@ -49,6 +52,10 @@ DISTRO_LOGO_URLS = {
     "endeavouros": DASHBOARD_PNG.format(name="endeavouros-linux"),
     "garuda": DASHBOARD_PNG.format(name="garuda-linux"),
     "artix": DASHBOARD_PNG.format(name="artix"),
+    "arcolinux": GRUB_PNG.format(name="arcolinux"),
+    "archcraft": GRUB_PNG.format(name="archcraft"),
+    "steamos": GRUB_PNG.format(name="steamos"),
+    "kaos": GRUB_PNG.format(name="kaos"),
     # Debian / Ubuntu family
     "debian": DASHBOARD_PNG.format(name="debian-linux"),
     "ubuntu": DASHBOARD_PNG.format(name="ubuntu-linux"),
@@ -56,14 +63,29 @@ DISTRO_LOGO_URLS = {
     "lubuntu": DASHBOARD_PNG.format(name="lubuntu-linux"),
     "xubuntu": DASHBOARD_PNG.format(name="xubuntu-linux"),
     "linuxmint": DASHBOARD_PNG.format(name="linux-mint"),
+    "lmde": DASHBOARD_PNG.format(name="linux-mint"),
+    "pop": GRUB_PNG.format(name="pop-os"),
+    "mx": GRUB_PNG.format(name="mx-linux"),
+    "elementary": GRUB_PNG.format(name="elementary"),
+    "elementaryos": GRUB_PNG.format(name="elementary"),
+    "neon": GRUB_PNG.format(name="neon"),
+    "parrot": GRUB_PNG.format(name="parrot"),
     "zorin": DASHBOARD_PNG.format(name="zorin-linux"),
     "kali": DASHBOARD_PNG.format(name="kali-linux"),
+    "devuan": DASHBOARD_PNG.format(name="devuan"),
+    "deepin": OS_LOGOS_PNG.format(code="DEE"),
+    "knoppix": OS_LOGOS_PNG.format(code="KNO"),
+    "regolith": GRUB_PNG.format(name="regolith"),
+    "siduction": GRUB_PNG.format(name="siduction"),
     "raspbian": DASHBOARD_PNG.format(name="raspberry-pi"),
     "armbian": DASHBOARD_PNG.format(name="armbian"),
     "dietpi": DASHBOARD_PNG.format(name="dietpi"),
     "peppermint": DASHBOARD_PNG.format(name="peppermint"),
+    "proxmox": DASHBOARD_PNG.format(name="proxmox"),
+    "endless": DASHBOARD_PNG.format(name="endless"),
     # Red Hat / Fedora family
     "fedora": DASHBOARD_PNG.format(name="fedora"),
+    "nobara": GRUB_PNG.format(name="nobara"),
     "rhel": DASHBOARD_PNG.format(name="redhat-linux"),
     "almalinux": DASHBOARD_PNG.format(name="alma-linux"),
     "rocky": DASHBOARD_PNG.format(name="rocky-linux"),
@@ -71,12 +93,16 @@ DISTRO_LOGO_URLS = {
     "ol": DASHBOARD_PNG.format(name="oracle"),
     "azurelinux": DASHBOARD_PNG.format(name="azure-linux"),
     "mariner": DASHBOARD_PNG.format(name="azure-linux"),
+    "mageia": OS_LOGOS_PNG.format(code="MAG"),
+    "mandriva": OS_LOGOS_PNG.format(code="MDR"),
+    "pclinuxos": OS_LOGOS_PNG.format(code="PCL"),
     # SUSE family
     "suse": DASHBOARD_PNG.format(name="opensuse"),
     "opensuse": DASHBOARD_PNG.format(name="opensuse"),
     "opensuse-tumbleweed": DASHBOARD_PNG.format(name="opensuse"),
     "opensuse-leap": DASHBOARD_PNG.format(name="opensuse"),
     "opensuse-microos": DASHBOARD_PNG.format(name="opensuse"),
+    "opensuse-slowroll": DASHBOARD_PNG.format(name="opensuse"),
     "sles": DASHBOARD_PNG.format(name="opensuse"),
     # Independent / other Linux distros
     "alpine": DASHBOARD_PNG.format(name="alpine-linux"),
@@ -87,7 +113,17 @@ DISTRO_LOGO_URLS = {
     "solus": DASHBOARD_PNG.format(name="solus"),
     "nixos": DASHBOARD_PNG.format(name="nixos"),
     "guix": DASHBOARD_PNG.format(name="gnu-guix"),
+    "slackware": OS_LOGOS_PNG.format(code="SLW"),
     "puppy": DASHBOARD_PNG.format(name="puppy-linux"),
+    "openwrt": DASHBOARD_PNG.format(name="openwrt"),
+    "batocera": DASHBOARD_PNG.format(name="batocera-linux"),
+    # BSDs & other
+    "freebsd": OS_LOGOS_PNG.format(code="BSD"),
+    "ghostbsd": OS_LOGOS_PNG.format(code="BSD"),
+    "openbsd": OS_LOGOS_PNG.format(code="OBS"),
+    "netbsd": OS_LOGOS_PNG.format(code="NBS"),
+    "dragonfly": OS_LOGOS_PNG.format(code="DFB"),
+    "haiku": DASHBOARD_PNG.format(name="haiku"),
     # Generic / non-Linux
     "linux": DASHBOARD_PNG.format(name="linux"),
     "macos": DASHBOARD_PNG.format(name="apple-light"),
