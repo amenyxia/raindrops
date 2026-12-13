@@ -189,8 +189,7 @@ PACKAGE_SPECS = {
     },
     "starship": {
         "bin": "starship",
-        "pacman": "starship", "apt-get": "starship", "dnf": "starship", "rpm-ostree": "starship",
-        "yum": "starship",
+        "pacman": "starship", "apt-get": "starship",
         "zypper": "starship", "apk": "starship", "xbps-install": "starship",
         "emerge": "app-shells/starship", "eopkg": "starship", "nix-env": "nixpkgs.starship",
         "guix": "starship", "urpmi": "starship",
@@ -304,11 +303,21 @@ def resolve_packages_for_selection(selected_tools, opts_by_tool):
     return keys
 
 
+def _bin_exists(bin_name):
+    if shutil.which(bin_name):
+        return True
+    for d in (os.path.expanduser("~/.local/bin"), "/usr/local/bin"):
+        p = os.path.join(d, bin_name)
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return True
+    return False
+
+
 def find_missing(pkg_keys):
     missing = []
     for key in pkg_keys:
         spec = PACKAGE_SPECS.get(key)
-        if spec and not shutil.which(spec["bin"]):
+        if spec and not _bin_exists(spec["bin"]):
             missing.append(key)
     return missing
 
@@ -409,10 +418,14 @@ def build_install_commands(missing_keys, os_name, distro=None, distro_like=None)
                 ])
 
     display = " && ".join(" ".join(shlex.quote(p) for p in cmd) for cmd in cmds)
-    if not display:
-        fb = [k for k in missing_keys if has_github_fallback(k, os_name)]
-        if fb:
-            display = f"GitHub release fallback ({', '.join(fb)})"
+    mgr_keys = {"brew", "brew_cask"} if mgr == "brew" else {mgr}
+    gh_only = [
+        k for k in missing_keys
+        if not any(mk in PACKAGE_SPECS[k] for mk in mgr_keys) and has_github_fallback(k, os_name)
+    ]
+    if gh_only:
+        fb_note = f"GitHub release ({', '.join(gh_only)})"
+        display = f"{display} + {fb_note}" if display else fb_note
     return mgr, cmds, display
 
 
@@ -534,7 +547,8 @@ def install_github_fallback(key, on_line):
         on_line(f"  ✓ installed {bin_name} -> {dest_path}")
         path_dirs = os.environ.get("PATH", "").split(os.pathsep)
         if dest_dir not in path_dirs:
-            on_line(f"  note: add {dest_dir} to your PATH to run {bin_name}")
+            os.environ["PATH"] = f"{dest_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+            on_line(f"  note: add {dest_dir} to your shell PATH to run {bin_name}")
         return True
     except Exception as exc:
         on_line(f"  ! fallback install for {key} failed: {exc}")
@@ -588,7 +602,7 @@ def _fallback_install_remaining(missing_keys, os_name, distro, distro_like, on_l
     all_ok = True
     for key in missing_keys:
         spec = PACKAGE_SPECS.get(key)
-        if spec and shutil.which(spec["bin"]):
+        if spec and _bin_exists(spec["bin"]):
             continue
         mgr, single_cmds, _ = build_install_commands([key], os_name, distro=distro, distro_like=distro_like)
         installed = False
