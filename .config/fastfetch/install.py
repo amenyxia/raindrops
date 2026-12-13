@@ -249,7 +249,7 @@ def _sgr(hex_str):
 
 def _apply_boxed_style(cfg, box_mode, theme):
     key_w = 12
-    val_w = 50
+    val_w = 58
     outer_w = key_w + 1 + val_w
 
     if theme is not None:
