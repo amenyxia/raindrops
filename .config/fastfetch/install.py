@@ -226,19 +226,23 @@ def _resolve_logo_url(ctx, distro):
 def _write_kitty_raw(png_bytes, dest_path, cols=36):
     """Pre-encode a PNG as inline Kitty graphics (t=d) for fastfetch --logo-type raw.
 
+    Omits r= so Kitty preserves the PNG's exact native aspect ratio, uses C=1 so the cursor
+    stays at the top-left of the image, then emits exact newlines to match fastfetch's height.
     Works both locally and over SSH in Kitty/Ghostty/WezTerm with zero ImageMagick dependency.
     """
     w, h = struct.unpack(">II", png_bytes[16:24])
-    rows = max(1, round(cols * (h / max(w, 1)) / 2.0))
+    rows = max(1, round(cols * (h / max(w, 1)) / 2.15))
     b64 = base64.b64encode(png_bytes).decode("ascii")
     chunks = [b64[i:i + 4096] for i in range(0, len(b64), 4096)]
     parts = []
     for idx, ch in enumerate(chunks):
         more = 1 if idx < len(chunks) - 1 else 0
         if idx == 0:
-            parts.append(f"\033_Ga=T,f=100,t=d,c={cols},r={rows},m={more};{ch}\033\\")
+            parts.append(f"\033_Ga=T,f=100,t=d,C=1,c={cols},m={more};{ch}\033\\")
         else:
             parts.append(f"\033_Gm={more};{ch}\033\\")
+    if rows > 1:
+        parts.append("\n" * (rows - 1))
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
     with open(dest_path, "w", encoding="ascii", newline="\n") as f:
         f.write("".join(parts))
