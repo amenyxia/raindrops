@@ -3,37 +3,48 @@ import os
 import re
 
 NAME = "starship"
-DESCRIPTION = "Starship prompt (default / minimal / mobile profiles + shell init)"
+DESCRIPTION = "Starship prompt (default / minimal / mobile profiles + optional shell init)"
 PLATFORMS = {"linux", "macos", "android", "windows"}
 
-OPTIONS = [
-    {
-        "key": "profile",
-        "label": "Profile",
-        "help": "default = full bar; minimal = compact single line; mobile = narrow screen (no battery/fill)",
-        "choices": ["default", "minimal", "mobile"],
-        "labels": {
-            "default": "default (full powerline bar)",
-            "minimal": "minimal (OS, directory, git, prompt)",
-            "mobile": "mobile (compact for Termux / narrow screens)",
+WIRE_LABELS = {
+    "none": "none (write starship.toml only; shell module handles init)",
+    "fish": "fish (append starship init to ~/.config/fish/config.fish)",
+    "zsh": "zsh (append starship init to ~/.zshrc)",
+    "bash": "bash (append starship init to ~/.bashrc)",
+    "nushell": "nushell (append starship autoload to nushell env.nu)",
+    "powershell": "powershell (append starship init to PowerShell profile)",
+}
+
+
+def get_options(ctx, current_opts=None):
+    wire_choices = (
+        ["none", "powershell", "nushell"]
+        if ctx.os == "windows"
+        else ["none", "fish", "zsh", "bash", "nushell"]
+    )
+    return [
+        {
+            "key": "profile",
+            "label": "Profile",
+            "help": "default = full bar; minimal = compact single line; mobile = narrow screen (no battery/fill)",
+            "choices": ["default", "minimal", "mobile"],
+            "labels": {
+                "default": "default (full powerline bar)",
+                "minimal": "minimal (OS, directory, git, prompt)",
+                "mobile": "mobile (compact for Termux / narrow screens)",
+            },
+            "default": "default",
+            "default_by_os": {"android": "mobile"},
         },
-        "default": "default",
-        "default_by_os": {"android": "mobile"},
-    },
-    {
-        "key": "wire_shell",
-        "label": "Shell integration",
-        "help": "Add starship init to your shell profile",
-        "choices": ["auto", "bash", "zsh", "none"],
-        "labels": {
-            "auto": "auto (handled by the shell installer)",
-            "bash": "bash (append starship init to ~/.bashrc)",
-            "zsh": "zsh (append starship init to ~/.zshrc)",
-            "none": "none (write starship.toml only)",
+        {
+            "key": "wire_shell",
+            "label": "Shell integration",
+            "help": "Optional standalone shell hook (leave 'none' if you also install the shell section)",
+            "choices": wire_choices,
+            "labels": {c: WIRE_LABELS[c] for c in wire_choices},
+            "default": "none",
         },
-        "default": "auto",
-    },
-]
+    ]
 
 PROFILE_FORMATS = {
     "minimal": (
@@ -114,6 +125,31 @@ def _wire_powershell(ctx):
             ctx.log(f"  ✓ wired starship into {ctx.short_path(prof)}")
 
 
+def _wire_fish(ctx):
+    cfg = os.path.join(ctx.config_dir, "fish", "config.fish")
+    line = "if status is-interactive; and type -q starship; starship init fish | source; end"
+    if ctx.ensure_line(cfg, line, backup=True):
+        ctx.log(f"  ✓ wired starship into {ctx.short_path(cfg)}")
+
+
+def _wire_nushell(ctx):
+    if ctx.os == "windows":
+        base = os.environ.get("APPDATA") or os.path.join(ctx.home, "AppData", "Roaming")
+        nu_dir = os.path.join(base, "nushell")
+    elif ctx.os == "macos" and not os.environ.get("XDG_CONFIG_HOME"):
+        nu_dir = os.path.join(ctx.home, "Library", "Application Support", "nushell")
+    else:
+        nu_dir = os.path.join(ctx.config_dir, "nushell")
+    env_path = os.path.join(nu_dir, "env.nu")
+    line = (
+        'if (which starship | is-not-empty) { '
+        'mkdir ($nu.data-dir | path join "vendor/autoload"); '
+        'starship init nu | save -f ($nu.data-dir | path join "vendor/autoload/starship.nu") }'
+    )
+    if ctx.ensure_line(env_path, line, backup=True):
+        ctx.log(f"  ✓ wired starship into {ctx.short_path(env_path)}")
+
+
 def _wire_posix_shell(ctx, shell):
     rc, line = (
         (os.path.join(ctx.home, ".bashrc"), 'eval "$(starship init bash)"')
@@ -128,7 +164,7 @@ def install(ctx, options=None):
     options = options or {}
     default_prof = "mobile" if ctx.os == "android" else "default"
     profile = options.get("profile", default_prof)
-    wire_shell = options.get("wire_shell", "auto")
+    wire_shell = options.get("wire_shell", "none")
 
     src = os.path.join(ctx.repo, ".config", "starship", "starship.toml")
     dest = os.path.join(ctx.config_dir, "starship.toml")
@@ -140,11 +176,14 @@ def install(ctx, options=None):
     content = _apply_theme(content, getattr(ctx, "theme", None))
     ctx.write_file(dest, content, backup=True)
 
-    if wire_shell == "auto":
-        if ctx.os == "windows":
-            _wire_powershell(ctx)
+    if wire_shell == "fish":
+        _wire_fish(ctx)
     elif wire_shell in ("bash", "zsh"):
         _wire_posix_shell(ctx, wire_shell)
+    elif wire_shell == "nushell":
+        _wire_nushell(ctx)
+    elif wire_shell == "powershell":
+        _wire_powershell(ctx)
 
     theme_name = ctx.theme["name"] if getattr(ctx, "theme", None) else "Raindrops Blue"
     ctx.log(f"starship ready (theme: {theme_name}, profile: {profile}, shell: {wire_shell}).")
