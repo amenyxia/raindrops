@@ -123,11 +123,7 @@ if command -v fastfetch >/dev/null 2>&1; then
     clear
     if [ -n "$KITTY_WINDOW_ID" ] || [ "$TERM" = "xterm-kitty" ]; then
         if [ -f "$HOME/.config/fastfetch/config.jsonc" ]; then
-            if [ -n "$SSH_CONNECTION" ] || [ -n "$SSH_TTY" ]; then
-                fastfetch -c "$HOME/.config/fastfetch/config.jsonc" --logo-type kitty
-            else
-                fastfetch -c "$HOME/.config/fastfetch/config.jsonc"
-            fi
+            fastfetch -c "$HOME/.config/fastfetch/config.jsonc"
         else
             fastfetch
         fi
@@ -700,13 +696,8 @@ if (which fastfetch | is-not-empty) {
     let kitty_cfg = ($env.HOME | path join ".config" "fastfetch" "config.jsonc")
     let nokitty_cfg = ($env.HOME | path join ".config" "fastfetch" "config.nokitty.jsonc")
     let is_kitty = (("KITTY_WINDOW_ID" in $env) or (($env.TERM? | default "") == "xterm-kitty"))
-    let is_ssh = (("SSH_CONNECTION" in $env) or ("SSH_TTY" in $env))
     if ($is_kitty and ($kitty_cfg | path exists)) {
-        if $is_ssh {
-            fastfetch -c $kitty_cfg --logo-type kitty
-        } else {
-            fastfetch -c $kitty_cfg
-        }
+        fastfetch -c $kitty_cfg
     } else if ($nokitty_cfg | path exists) {
         fastfetch -c $nokitty_cfg
     } else {

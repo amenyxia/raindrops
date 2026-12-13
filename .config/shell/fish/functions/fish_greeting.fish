@@ -15,13 +15,8 @@ function fish_greeting -d "show fastfetch greeting (kitty image, ascii pack, or 
     end
 
     set -l cfg "$ff_dir/config.nokitty.jsonc"
-    set -l extra_args
     if test $kitty_cap -eq 1; and test -f "$ff_dir/config.jsonc"
         set cfg "$ff_dir/config.jsonc"
-        # kitty-direct sends a local file path, which breaks over SSH; use inline kitty protocol instead
-        if test $is_ssh -eq 1
-            set extra_args --logo-type kitty
-        end
     end
 
     # If a random logo pack directory is configured, pick one file at random
@@ -47,7 +42,7 @@ function fish_greeting -d "show fastfetch greeting (kitty image, ascii pack, or 
     end
 
     if test -f "$cfg"
-        fastfetch -c "$cfg" $extra_args
+        fastfetch -c "$cfg"
     else
         fastfetch
     end

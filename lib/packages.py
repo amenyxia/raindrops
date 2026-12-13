@@ -255,16 +255,6 @@ PACKAGE_SPECS = {
         "guix": "foot", "urpmi": "foot",
         "freebsd-pkg": "foot",
     },
-    "imagemagick": {
-        "bins": ("magick", "convert"),
-        "pacman": "imagemagick", "apt-get": "imagemagick",
-        "dnf": "ImageMagick", "rpm-ostree": "ImageMagick", "yum": "ImageMagick", "tdnf": "ImageMagick",
-        "zypper": "ImageMagick", "apk": "imagemagick", "xbps-install": "ImageMagick",
-        "emerge": "media-gfx/imagemagick", "eopkg": "imagemagick", "nix-env": "nixpkgs.imagemagick",
-        "guix": "imagemagick", "urpmi": "imagemagick",
-        "freebsd-pkg": "ImageMagick7", "pkg_add": "ImageMagick",
-        "brew": "imagemagick",
-    },
 }
 
 
@@ -318,29 +308,11 @@ def detect_manager(os_name, distro=None, distro_like=None):
     return None
 
 
-KITTY_PROTOCOL_TERMINALS = {"kitty", "ghostty", "wezterm"}
-
-
-def _in_kitty_or_ssh():
-    return bool(
-        os.environ.get("TERM") == "xterm-kitty"
-        or os.environ.get("KITTY_WINDOW_ID")
-        or os.environ.get("GHOSTTY_RESOURCES_DIR")
-        or os.environ.get("WEZTERM_EXECUTABLE")
-        or os.environ.get("SSH_CONNECTION")
-        or os.environ.get("SSH_TTY")
-    )
-
-
 def resolve_packages_for_selection(selected_tools, opts_by_tool):
     keys = []
-    want_image_logo = False
-    has_kitty_term = False
     for mod in selected_tools:
         if mod.NAME == "terminal":
             emu = (opts_by_tool.get("terminal") or {}).get("emulator")
-            if emu in KITTY_PROTOCOL_TERMINALS:
-                has_kitty_term = True
             if emu in PACKAGE_SPECS and emu not in keys:
                 keys.append(emu)
         elif mod.NAME == "shell":
@@ -349,14 +321,6 @@ def resolve_packages_for_selection(selected_tools, opts_by_tool):
                 keys.append(sh)
         elif mod.NAME in PACKAGE_SPECS and mod.NAME not in keys:
             keys.append(mod.NAME)
-        if mod.NAME == "fastfetch":
-            logo = (opts_by_tool.get("fastfetch") or {}).get("logo", "os-png")
-            if logo in ("os-png", "custom", "fixed"):
-                want_image_logo = True
-
-    if want_image_logo and (has_kitty_term or _in_kitty_or_ssh()):
-        if "imagemagick" not in keys:
-            keys.append("imagemagick")
     return keys
 
 

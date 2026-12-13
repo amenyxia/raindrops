@@ -1,8 +1,10 @@
 """fastfetch installer."""
+import base64
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import urllib.request
 
@@ -221,11 +223,33 @@ def _resolve_logo_url(ctx, distro):
     return "linux", DISTRO_LOGO_URLS["linux"]
 
 
-def _download_os_logo(ctx, distro, dest_path):
+def _write_kitty_raw(png_bytes, dest_path, cols=36):
+    """Pre-encode a PNG as inline Kitty graphics (t=d) for fastfetch --logo-type raw.
+
+    Works both locally and over SSH in Kitty/Ghostty/WezTerm with zero ImageMagick dependency.
+    """
+    w, h = struct.unpack(">II", png_bytes[16:24])
+    rows = max(1, round(cols * (h / max(w, 1)) / 2.0))
+    b64 = base64.b64encode(png_bytes).decode("ascii")
+    chunks = [b64[i:i + 4096] for i in range(0, len(b64), 4096)]
+    parts = []
+    for idx, ch in enumerate(chunks):
+        more = 1 if idx < len(chunks) - 1 else 0
+        if idx == 0:
+            parts.append(f"\033_Ga=T,f=100,t=d,c={cols},r={rows},m={more};{ch}\033\\")
+        else:
+            parts.append(f"\033_Gm={more};{ch}\033\\")
+    os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+    with open(dest_path, "w", encoding="ascii", newline="\n") as f:
+        f.write("".join(parts))
+    return rows
+
+
+def _download_os_logo(ctx, distro, dest_path, kitty_raw_path=None):
     matched, url = _resolve_logo_url(ctx, distro)
     if ctx.dry_run:
         ctx.log(f"  ✓ [dry-run] would download {matched} PNG ({url}) -> {ctx.short_path(dest_path)}")
-        return True
+        return 18
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "raindrops/1.0"})
         with urllib.request.urlopen(req, timeout=15) as resp:
@@ -235,11 +259,14 @@ def _download_os_logo(ctx, distro, dest_path):
         os.makedirs(os.path.dirname(dest_path), exist_ok=True)
         with open(dest_path, "wb") as f:
             f.write(data)
+        rows = 18
+        if kitty_raw_path:
+            rows = _write_kitty_raw(data, kitty_raw_path, cols=36)
         ctx.log(f"  ✓ downloaded {matched} logo -> {ctx.short_path(dest_path)}")
-        return True
+        return rows
     except Exception as exc:
         ctx.log(f"  ! could not download {matched} logo ({exc}); falling back to auto ASCII")
-        return False
+        return 0
 
 
 def _sgr(hex_str):
@@ -369,9 +396,8 @@ def _detect_fastfetch():
     return {"version": ver, "version_str": ver_str, "cache_key": cache_key}
 
 
-def _configure(cfg, is_kitty, distro, logo, colors, modules, style, theme=None, png_available=True, ff_info=None):
+def _configure(cfg, is_kitty, distro, logo, colors, modules, style, theme=None, kitty_rows=0, ff_info=None):
     ff_info = ff_info or {"version": None, "version_str": None, "cache_key": None}
-    cache_key = ff_info.get("cache_key")
 
     active_theme = (theme or themes.get_theme()) if colors in ("theme", "starship") else None
 
@@ -397,18 +423,14 @@ def _configure(cfg, is_kitty, distro, logo, colors, modules, style, theme=None, 
             "color": ascii_colors,
             "padding": {"top": 1, "left": 0, "right": 3},
         }
-    elif logo in ("os-png", "fixed") and is_kitty and png_available:
-        logo_cfg = {
-            "type": "kitty-direct",
-            "source": f"~/.config/fastfetch/logos/{distro}.png",
+    elif logo in ("os-png", "fixed") and is_kitty and kitty_rows > 0:
+        cfg["logo"] = {
+            "type": "raw",
+            "source": f"~/.config/fastfetch/logos/{distro}.kitty",
             "width": 36,
+            "height": kitty_rows,
             "padding": {"top": 0, "left": 0, "right": 3},
         }
-        if cache_key == "cache":
-            logo_cfg["cache"] = "regen"
-        elif cache_key == "recache":
-            logo_cfg["recache"] = True
-        cfg["logo"] = logo_cfg
     else:
         cfg["logo"] = {
             "type": "auto",
@@ -446,9 +468,14 @@ def install(ctx, options=None):
     dest_dir = os.path.join(ctx.config_dir, "fastfetch")
     logos_dir = os.path.join(dest_dir, "logos")
 
-    png_ok = False
+    kitty_rows = 0
     if logo in ("os-png", "fixed"):
-        png_ok = _download_os_logo(ctx, distro, os.path.join(logos_dir, f"{distro}.png"))
+        kitty_rows = _download_os_logo(
+            ctx,
+            distro,
+            os.path.join(logos_dir, f"{distro}.png"),
+            kitty_raw_path=os.path.join(logos_dir, f"{distro}.kitty"),
+        )
 
     ascii_dest_dir = os.path.join(logos_dir, "ascii")
     if logo == "raindrops-ascii":
@@ -470,11 +497,11 @@ def install(ctx, options=None):
 
     kitty = _configure(
         _load_jsonc(os.path.join(src_dir, "config.jsonc")),
-        True, distro, logo, colors, modules, style, theme=theme, png_available=png_ok, ff_info=ff_info,
+        True, distro, logo, colors, modules, style, theme=theme, kitty_rows=kitty_rows, ff_info=ff_info,
     )
     nokitty = _configure(
         _load_jsonc(os.path.join(src_dir, "config.nokitty.jsonc")),
-        False, distro, logo, colors, modules, style, theme=theme, png_available=png_ok, ff_info=ff_info,
+        False, distro, logo, colors, modules, style, theme=theme, kitty_rows=kitty_rows, ff_info=ff_info,
     )
 
     kitty_json = json.dumps(kitty, indent=2, ensure_ascii=False) + "\n"
