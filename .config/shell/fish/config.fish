@@ -6,8 +6,10 @@ if test -f /usr/share/cachyos-fish-config/cachyos-config.fish
     end
 end
 
-if test -d ~/.local/bin
-    fish_add_path -g ~/.local/bin
+for p in ~/.local/bin /usr/local/bin
+    if test -d $p
+        fish_add_path -g $p
+    end
 end
 
 if status is-interactive

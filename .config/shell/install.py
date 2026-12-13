@@ -560,7 +560,7 @@ def _install_posix(ctx, sh, options):
 
     parts = [
         f"# raindrops {sh} config\n",
-        'export PATH="$HOME/.local/bin:$PATH"\n',
+        'export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"\n',
         POSIX_HELPERS,
     ]
     if aliases == "on":
