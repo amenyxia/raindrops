@@ -742,6 +742,15 @@ if HAVE_TEXTUAL:
                         distro=self.ctx.distro,
                         distro_like=self.ctx.distro_like,
                     )
+                    shell_mod = next((m for m in self._chosen_tools if m.NAME == "shell"), None)
+                    shell_opts = self.opts.get("shell") or {}
+                    if shell_mod and shell_opts.get("default_shell") == "on" and hasattr(shell_mod, "set_default_shell"):
+                        shell_mod.set_default_shell(
+                            shell_opts.get("shell", "fish"),
+                            self.ctx.os,
+                            on_line,
+                            dry_run=self.ctx.dry_run,
+                        )
                     self.ctx.logs.append("")
                 except Exception as exc:
                     on_line(f"! package install failed: {exc}")

@@ -187,6 +187,16 @@ PACKAGE_SPECS = {
         "freebsd-pkg": "fish", "pkg_add": "fish",
         "brew": "fish", "pkg": "fish",
     },
+    "zsh": {
+        "bin": "zsh",
+        "pacman": "zsh", "apt-get": "zsh", "dnf": "zsh", "rpm-ostree": "zsh",
+        "yum": "zsh", "tdnf": "zsh",
+        "zypper": "zsh", "apk": "zsh", "xbps-install": "zsh",
+        "emerge": "app-shells/zsh", "eopkg": "zsh", "nix-env": "nixpkgs.zsh",
+        "guix": "zsh", "urpmi": "zsh", "swupd": "shells", "opkg": "zsh",
+        "freebsd-pkg": "zsh", "pkg_add": "zsh",
+        "brew": "zsh", "pkg": "zsh",
+    },
     "starship": {
         "bin": "starship",
         "pacman": "starship", "apt-get": "starship",
@@ -298,6 +308,10 @@ def resolve_packages_for_selection(selected_tools, opts_by_tool):
             emu = (opts_by_tool.get("terminal") or {}).get("emulator")
             if emu in PACKAGE_SPECS and emu not in keys:
                 keys.append(emu)
+        elif mod.NAME == "shell":
+            sh = (opts_by_tool.get("shell") or {}).get("shell")
+            if sh in PACKAGE_SPECS and sh not in keys:
+                keys.append(sh)
         elif mod.NAME in PACKAGE_SPECS and mod.NAME not in keys:
             keys.append(mod.NAME)
     return keys

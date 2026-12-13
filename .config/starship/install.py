@@ -26,7 +26,7 @@ OPTIONS = [
         "help": "Add starship init to your shell profile",
         "choices": ["auto", "bash", "zsh", "none"],
         "labels": {
-            "auto": "auto (PowerShell on Windows; fish is handled by the fish installer)",
+            "auto": "auto (handled by the shell installer)",
             "bash": "bash (append starship init to ~/.bashrc)",
             "zsh": "zsh (append starship init to ~/.zshrc)",
             "none": "none (write starship.toml only)",

@@ -148,6 +148,10 @@ def _run_cli_targets(ctx, tools, targets, install_pkgs):
                     distro=ctx.distro,
                     distro_like=ctx.distro_like,
                 )
+                shell_mod = next((m for m in chosen if m.NAME == "shell"), None)
+                shell_opts = opts_by_tool.get("shell") or {}
+                if shell_mod and shell_opts.get("default_shell") == "on" and hasattr(shell_mod, "set_default_shell"):
+                    shell_mod.set_default_shell(shell_opts.get("shell", "fish"), ctx.os, print, dry_run=ctx.dry_run)
 
     print("\ndry-run complete (no files were modified)." if ctx.dry_run else "\ndone. Open a new shell to apply.")
     return 0

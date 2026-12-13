@@ -72,8 +72,7 @@ Environment variables for `install.sh` / `install.ps1`:
 | --- | --- | --- |
 | `btop` | Linux, macOS, Termux | `btop.conf` + theme file matched to the selected palette |
 | `fastfetch` | All | Auto-adapts to installed Fastfetch 2.x version, 4 box styles (`boxed`, `outer-box`, `keys-only`, `plain`), theme colors, and logo modes (`os-png` downloads your distro PNG, `auto`, `raindrops-ascii`, or `custom`) |
-| `fish` | Linux, macOS, Termux | `config.fish`, syntax colors (`conf.d/raindrops-theme.fish`), optional abbreviations, Starship init, and functions (`fish_greeting`, `llmcpy`, `img`, `extract`, `mkcd`, `cls`, `venv`, `unvenv`, `gs`, `up`) |
-| `powershell` | Windows | `raindrops.ps1` sourced from your PowerShell profile: PSReadLine colors, `mkcd`/`up`/`gs`/`llmcpy`/`venv`/`unvenv`, Fastfetch greeting, Starship init |
+| `shell` | All | Fish (config, syntax theme, abbreviations, functions), Zsh (`raindrops.zsh`), Bash (`raindrops.bash`), or PowerShell (`raindrops.ps1`), plus optional `chsh` / `usermod` to set your default login shell |
 | `starship` | All | Powerline prompt with `default`, `minimal`, and `mobile` profiles + shell wiring |
 | `terminal` | All | Kitty, Ghostty, Alacritty (Linux/macOS/Windows), WezTerm (Linux/macOS/Windows), Foot (Wayland), or Termux (Android) with theme, Nerd Font, size, opacity, and decorations |
 
@@ -97,8 +96,7 @@ lib/
 .config/
   btop/                 install.py
   fastfetch/            config.jsonc, config.nokitty.jsonc, ascii/*.txt, install.py
-  fish/                 config.fish, functions/*.fish, install.py
-  powershell/           install.py
+  shell/                install.py, fish/config.fish, fish/functions/*.fish
   starship/             starship.toml, install.py
   terminal/             kitty/kitty.conf, install.py
 ```

@@ -158,4 +158,8 @@ def run_prompters(ctx, tools):
                         distro=ctx.distro,
                         distro_like=ctx.distro_like,
                     )
+                    shell_mod = next((m for m in chosen if m.NAME == "shell"), None)
+                    shell_opts = opts_by_tool.get("shell") or {}
+                    if shell_mod and shell_opts.get("default_shell") == "on" and hasattr(shell_mod, "set_default_shell"):
+                        shell_mod.set_default_shell(shell_opts.get("shell", "fish"), ctx.os, print, dry_run=ctx.dry_run)
     return True
