@@ -197,6 +197,13 @@ PACKAGE_SPECS = {
         "freebsd-pkg": "zsh", "pkg_add": "zsh",
         "brew": "zsh", "pkg": "zsh",
     },
+    "nushell": {
+        "bin": "nu",
+        "pacman": "nushell", "zypper": "nushell", "apk": "nushell", "xbps-install": "nushell",
+        "emerge": "app-shells/nushell", "eopkg": "nushell", "nix-env": "nixpkgs.nushell",
+        "guix": "nushell", "freebsd-pkg": "nushell",
+        "brew": "nushell", "pkg": "nushell", "winget": "Nushell.Nushell",
+    },
     "starship": {
         "bin": "starship",
         "pacman": "starship", "apt-get": "starship",
@@ -475,6 +482,15 @@ GITHUB_FALLBACKS = {
             "armv7l": ("btop-armv7-unknown-linux-musleabi.tar.gz",),
         },
     },
+    "nushell": {
+        "repo": "nushell/nushell",
+        "bin": "nu",
+        "assets": {
+            "x86_64": ("-x86_64-unknown-linux-musl.tar.gz",),
+            "aarch64": ("-aarch64-unknown-linux-musl.tar.gz",),
+            "armv7l": ("-armv7-unknown-linux-musleabihf.tar.gz",),
+        },
+    },
 }
 
 
@@ -509,9 +525,12 @@ def _resolve_github_asset(key):
     with urllib.request.urlopen(req, timeout=20) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     by_name = {a["name"]: a["browser_download_url"] for a in data.get("assets", [])}
-    for name in wanted:
-        if name in by_name:
-            return name, by_name[name]
+    for pattern in wanted:
+        if pattern in by_name:
+            return pattern, by_name[pattern]
+        for name, dl_url in by_name.items():
+            if name.endswith(pattern):
+                return name, dl_url
     return None, None
 
 

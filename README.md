@@ -72,7 +72,7 @@ Environment variables for `install.sh` / `install.ps1`:
 | --- | --- | --- |
 | `btop` | Linux, macOS, Termux | `btop.conf` + theme file matched to the selected palette |
 | `fastfetch` | All | Auto-adapts to installed Fastfetch 2.x version, 4 box styles (`boxed`, `outer-box`, `keys-only`, `plain`), theme colors, and logo modes (`os-png` downloads your distro PNG, `auto`, `raindrops-ascii`, or `custom`) |
-| `shell` | All | Fish (config, syntax theme, abbreviations, functions), Zsh (`raindrops.zsh`), Bash (`raindrops.bash`), or PowerShell (`raindrops.ps1`), plus optional `chsh` / `usermod` to set your default login shell |
+| `shell` | All | Fish (config, syntax theme, abbreviations, functions), Zsh (`raindrops.zsh`), Bash (`raindrops.bash`), Nushell (`raindrops.nu`, theme, helpers, Starship), or PowerShell (`raindrops.ps1`), plus optional `chsh` / `usermod` to set your default login shell |
 | `starship` | All | Powerline prompt with `default`, `minimal`, and `mobile` profiles + shell wiring |
 | `terminal` | All | Kitty, Ghostty, Alacritty (Linux/macOS/Windows), WezTerm (Linux/macOS/Windows), Foot (Wayland), or Termux (Android) with theme, Nerd Font, size, opacity, and decorations |
 
@@ -106,5 +106,5 @@ lib/
 - Remote repo clones (sparse checkout skipping `assets/`) and temporary TUI dependencies live in a temp folder and are deleted automatically on exit.
 - Pass `--cache` if you want to keep Textual cached in `~/.cache/raindrops` (`%LOCALAPPDATA%\raindrops` on Windows) across runs, and `--cleanup` to remove it later.
 - Existing config files are backed up under `~/.config/.raindrops-backups/<timestamp>/` before overwriting. Run `./install.sh --cleanup-backups` to clear saved backups.
-- System packages are not touched unless you press `p` on the summary screen or pass `--install-packages`. Supports `pacman`, `apt-get`, `dnf`, `rpm-ostree`, `yum`, `tdnf`, `zypper`, `apk`, `xbps-install`, `emerge`, `eopkg`, `nix-env`, `guix`, `urpmi`, `swupd`, `opkg`, `pkg_add`, `brew`, `pkg`, and `winget`, with automatic EPEL enablement on RHEL-family distros and GitHub release fallbacks for `fastfetch`, `starship`, and `btop` when a distro repo does not carry them.
+- System packages are not touched unless you press `p` on the summary screen or pass `--install-packages`. Supports `pacman`, `apt-get`, `dnf`, `rpm-ostree`, `yum`, `tdnf`, `zypper`, `apk`, `xbps-install`, `emerge`, `eopkg`, `nix-env`, `guix`, `urpmi`, `swupd`, `opkg`, `pkg_add`, `brew`, `pkg`, and `winget`, with automatic EPEL enablement on RHEL-family distros and GitHub release fallbacks for `fastfetch`, `starship`, `btop`, and `nushell` when a distro repo does not carry them.
 - Licensed under the [MIT License](LICENSE).

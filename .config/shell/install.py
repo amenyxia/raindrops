@@ -6,7 +6,7 @@ import subprocess
 from lib import themes
 
 NAME = "shell"
-DESCRIPTION = "Shell config (Fish / Zsh / Bash / PowerShell, functions, theme, default shell)"
+DESCRIPTION = "Shell config (Fish / Zsh / Bash / Nushell / PowerShell, functions, theme, default shell)"
 PLATFORMS = {"linux", "macos", "android", "windows"}
 
 FISH_FUNCS = [
@@ -39,6 +39,7 @@ ALL_SHELL_LABELS = {
     "fish": "Fish (autosuggestions, syntax theme, functions, abbreviations)",
     "zsh": "Zsh (raindrops.zsh sourced from ~/.zshrc, helpers, aliases)",
     "bash": "Bash (raindrops.bash sourced from ~/.bashrc, helpers, aliases)",
+    "nushell": "Nushell (structured shell; Linux, macOS, Windows, Termux)",
     "powershell": "PowerShell (PSReadLine colors, helper functions, greeting)",
 }
 
@@ -221,8 +222,8 @@ def _default_shell(os_name):
 
 def _shells_for_os(os_name):
     if os_name == "windows":
-        return ["powershell"]
-    return ["fish", "zsh", "bash"]
+        return ["powershell", "nushell"]
+    return ["fish", "zsh", "bash", "nushell"]
 
 
 def get_options(ctx, current_opts=None):
@@ -326,6 +327,50 @@ def get_options(ctx, current_opts=None):
                 "default": "on",
             },
         ])
+    elif sh == "nushell":
+        opts.extend([
+            {
+                "key": "syntax_theme",
+                "label": "Syntax highlight theme",
+                "help": "Apply the selected color theme to Nushell color_config",
+                "choices": ["on", "off"],
+                "labels": {"on": "on (apply theme colors)", "off": "off (keep defaults)"},
+                "default": "on",
+            },
+            {
+                "key": "aliases",
+                "label": "Shell aliases & helpers",
+                "help": "Include mkcd, gs, cls, and common git/navigation aliases",
+                "choices": ["on", "off"],
+                "labels": {"on": "on (include aliases & helpers)", "off": "off"},
+                "default": "on",
+            },
+            {
+                "key": "greeting",
+                "label": "Fastfetch greeting",
+                "help": "Clear screen and run fastfetch on startup if installed",
+                "choices": ["on", "off"],
+                "labels": {"on": "on", "off": "off"},
+                "default": "on",
+            },
+            {
+                "key": "starship_line",
+                "label": "Starship prompt init",
+                "help": "Generate Starship autoload script from env.nu",
+                "choices": ["on", "off"],
+                "labels": {"on": "on (starship init nu)", "off": "off"},
+                "default": "on",
+            },
+        ])
+        if ctx.os != "windows":
+            opts.append({
+                "key": "default_shell",
+                "label": "Set as default shell",
+                "help": "Run chsh / usermod to make nu your login shell",
+                "choices": ["on", "off"],
+                "labels": {"on": "on (switch default login shell to nu)", "off": "off (keep current shell)"},
+                "default": "on",
+            })
     elif sh == "powershell":
         opts.extend([
             {
@@ -379,17 +424,19 @@ def _is_root():
 
 def set_default_shell(shell_name, os_name, log, dry_run=False):
     """Switch the current user's login shell to shell_name if installed and not already set."""
-    if os_name == "windows" or shell_name not in ("fish", "zsh", "bash"):
+    bin_map = {"fish": "fish", "zsh": "zsh", "bash": "bash", "nushell": "nu"}
+    if os_name == "windows" or shell_name not in bin_map:
         return False
 
-    shell_path = shutil.which(shell_name)
+    bin_name = bin_map[shell_name]
+    shell_path = shutil.which(bin_name)
     if not shell_path:
         log(f"  note: {shell_name} is not installed yet; install packages to switch default shell.")
         return False
 
     cur = _current_login_shell()
-    if cur and os.path.basename(cur) == shell_name:
-        log(f"  ✓ default shell is already {shell_name} ({cur})")
+    if cur and os.path.basename(cur) == bin_name:
+        log(f"  ✓ default shell is already {bin_name} ({cur})")
         return True
 
     if dry_run:
@@ -398,11 +445,11 @@ def set_default_shell(shell_name, os_name, log, dry_run=False):
 
     if os_name == "android":
         if shutil.which("chsh"):
-            res = subprocess.run(["chsh", "-s", shell_name], capture_output=True, text=True)
+            res = subprocess.run(["chsh", "-s", bin_name], capture_output=True, text=True)
             if res.returncode == 0:
-                log(f"  ✓ default shell set to {shell_name}")
+                log(f"  ✓ default shell set to {bin_name}")
                 return True
-        log(f"  ! could not switch default shell automatically; run: chsh -s {shell_name}")
+        log(f"  ! could not switch default shell automatically; run: chsh -s {bin_name}")
         return False
 
     # Ensure shell_path is listed in /etc/shells when present
@@ -568,6 +615,132 @@ def _install_powershell(ctx, options):
     ctx.log(f"shell (powershell) ready (theme: {active_theme['name']}, greeting: {greeting}, starship: {starship}).")
 
 
+def _nushell_config_dir(ctx):
+    if ctx.os == "windows":
+        base = os.environ.get("APPDATA") or os.path.join(ctx.home, "AppData", "Roaming")
+        return os.path.join(base, "nushell")
+    if ctx.os == "macos" and not os.environ.get("XDG_CONFIG_HOME"):
+        return os.path.join(ctx.home, "Library", "Application Support", "nushell")
+    return os.path.join(ctx.config_dir, "nushell")
+
+
+def _render_nushell_theme(theme):
+    t = theme
+    return (
+        f"# Theme: {t['name']}\n"
+        "$env.config.color_config = {\n"
+        f"    separator: \"{t['secondary']}\"\n"
+        f"    leading_trailing_space_bg: {{ attr: n }}\n"
+        f"    header: {{ fg: \"{t['accent']}\" attr: b }}\n"
+        f"    empty: \"{t['secondary']}\"\n"
+        f"    bool: \"{t['highlight']}\"\n"
+        f"    int: \"{t['accent']}\"\n"
+        f"    filesize: \"{t['highlight']}\"\n"
+        f"    duration: \"{t['highlight']}\"\n"
+        f"    date: \"{t['accent']}\"\n"
+        f"    range: \"{t['accent']}\"\n"
+        f"    float: \"{t['accent']}\"\n"
+        f"    string: \"{t['text']}\"\n"
+        f"    nothing: \"{t['secondary']}\"\n"
+        f"    binary: \"{t['secondary']}\"\n"
+        f"    cell-path: \"{t['text']}\"\n"
+        f"    row_index: {{ fg: \"{t['secondary']}\" attr: b }}\n"
+        f"    record: \"{t['text']}\"\n"
+        f"    list: \"{t['text']}\"\n"
+        f"    block: \"{t['text']}\"\n"
+        f"    hints: \"{t['secondary']}\"\n"
+        f"    shape_garbage: {{ fg: \"{t['error']}\" attr: b }}\n"
+        f"    shape_bool: \"{t['highlight']}\"\n"
+        f"    shape_int: \"{t['accent']}\"\n"
+        f"    shape_float: \"{t['accent']}\"\n"
+        f"    shape_string: \"{t['highlight']}\"\n"
+        f"    shape_internalcall: {{ fg: \"{t['accent']}\" attr: b }}\n"
+        f"    shape_external: \"{t['accent']}\"\n"
+        f"    shape_externalarg: \"{t['text']}\"\n"
+        f"    shape_flag: \"{t['highlight']}\"\n"
+        f"    shape_pipe: {{ fg: \"{t['accent']}\" attr: b }}\n"
+        f"    shape_filepath: \"{t['highlight']}\"\n"
+        f"    shape_directory: \"{t['accent']}\"\n"
+        f"    shape_variable: \"{t['accent']}\"\n"
+        "}\n"
+    )
+
+
+NUSHELL_HELPERS = """# Helper commands and aliases
+def --env mkcd [dir: path] {
+    mkdir $dir
+    cd $dir
+}
+
+def gs [...args] { git status -sb ...$args }
+def cls [] { clear }
+
+alias ll = ls -l
+alias .. = cd ..
+alias ... = cd ../..
+alias ga = git add
+alias gc = git commit
+alias gd = git diff
+alias gl = git log --oneline -n 20
+alias gp = git push
+"""
+
+NUSHELL_GREETING = """# Fastfetch greeting
+$env.config.show_banner = false
+if (which fastfetch | is-not-empty) {
+    clear
+    let kitty_cfg = ($env.HOME | path join ".config" "fastfetch" "config.jsonc")
+    let nokitty_cfg = ($env.HOME | path join ".config" "fastfetch" "config.nokitty.jsonc")
+    if (("KITTY_WINDOW_ID" in $env) and ($kitty_cfg | path exists)) {
+        fastfetch -c $kitty_cfg
+    } else if ($nokitty_cfg | path exists) {
+        fastfetch -c $nokitty_cfg
+    } else {
+        fastfetch
+    }
+}
+"""
+
+NUSHELL_STARSHIP_ENV = (
+    'if (which starship | is-not-empty) { '
+    'mkdir ($nu.data-dir | path join "vendor/autoload"); '
+    'starship init nu | save -f ($nu.data-dir | path join "vendor/autoload/starship.nu") }'
+)
+
+
+def _install_nushell(ctx, options):
+    syntax_theme = options.get("syntax_theme", "on")
+    aliases = options.get("aliases", "on")
+    greeting = options.get("greeting", "on")
+    starship = options.get("starship_line", "on")
+    default_sh = options.get("default_shell", "on")
+    active_theme = getattr(ctx, "theme", None) or themes.get_theme()
+
+    nu_dir = _nushell_config_dir(ctx)
+    parts = [f"# raindrops nushell config ({active_theme['name']})\n"]
+    if syntax_theme == "on":
+        parts.append(_render_nushell_theme(active_theme))
+    if aliases == "on":
+        parts.append(NUSHELL_HELPERS)
+    if greeting == "on":
+        parts.append(NUSHELL_GREETING)
+
+    ctx.write_file(os.path.join(nu_dir, "raindrops.nu"), "\n".join(parts), backup=True)
+    cfg_path = os.path.join(nu_dir, "config.nu")
+    if ctx.ensure_line(cfg_path, "source raindrops.nu", backup=True):
+        ctx.log(f"  ✓ sourced raindrops.nu from {ctx.short_path(cfg_path)}")
+
+    if starship == "on":
+        env_path = os.path.join(nu_dir, "env.nu")
+        if ctx.ensure_line(env_path, NUSHELL_STARSHIP_ENV, backup=True):
+            ctx.log(f"  ✓ wired starship into {ctx.short_path(env_path)}")
+
+    if default_sh == "on" and ctx.os != "windows":
+        set_default_shell("nushell", ctx.os, ctx.log, dry_run=ctx.dry_run)
+
+    ctx.log(f"shell (nushell) ready (theme: {active_theme['name']}, aliases: {aliases}, starship: {starship}).")
+
+
 def install(ctx, options=None):
     options = options or {}
     sh = options.get("shell", _default_shell(ctx.os))
@@ -578,5 +751,7 @@ def install(ctx, options=None):
         _install_fish(ctx, options)
     elif sh in ("zsh", "bash"):
         _install_posix(ctx, sh, options)
+    elif sh == "nushell":
+        _install_nushell(ctx, options)
     elif sh == "powershell":
         _install_powershell(ctx, options)
